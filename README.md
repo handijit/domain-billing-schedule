@@ -24,7 +24,7 @@ payment and equal or hand-set instalments, **recurring charges**, **charges by h
   correction is a reversal). One schema step; `BILLING_SCHEDULE_MODULE` for an engine's
   migration chain.
 - **Refusals in ORTAK §10's codes** with the refusal in `details.reason`. No encrypted field
-  (D32).
+  (ORTAK §9).
 
 ## Table of contents
 
@@ -215,7 +215,7 @@ creates the GitHub Release from this package's `CHANGELOG.md`.
 - A recurring charge is an accrual only (`kind`, `template`, `class` and the host's handlers are
   gone); its lines carry `recurringId` instead of a source. `runRecurring` returns
   `{ created, skipped }`.
-- Removed (service engine Ek A, FAZ5 R2): revenue items, late rules and late interest, loans
+- Removed (outside the service engine's scope): revenue items, late rules and late interest, loans
   (annuity, equal principal), rent, leasing, card and tax instalments, the season's end and its
   financing charge (vade farkı), milestone lines, plan changes (postponement, restructuring,
   early close, termination, refund settlement), due shifting and due overrides, documents bound
