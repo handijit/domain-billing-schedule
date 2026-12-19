@@ -6,6 +6,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-19
+
+### Changed
+
+- `createBillingScheduleDispatcher`'s doc names the license (revoked, expired or released), not a
+  trial or a subscription (D43).
+
 ## [1.0.0] - 2026-12-14
 
 First release under the `@handijitcom` scope: previously `@handijit/domain-billing-schedule`
