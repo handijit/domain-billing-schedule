@@ -22,12 +22,52 @@ const BILLING_SCHEDULE_TEXTS = {
       "Bu borçlandırmayla dönem yazıldı; dönem kuralı artık değiştirilemez. Borçlandırmayı bitirip yeni kuralla yeni bir borçlandırma açın.",
     planPaid:
       "Planın ödenmiş satırı var; plan bütünüyle iptal edilemez. Ödenmemiş satırları tek tek iptal edin.",
+    itemInUse:
+      "{name} kullanılıyor ({reason}); silinemez. Bunun yerine pasife alın.",
+    ruleInUse:
+      "{name} kuralı kullanılıyor ({reason}); silinemez. Bunun yerine pasife alın.",
+    ruleExists:
+      "Bu kapsamda zaten bir kural var ({name}). Onu düzenleyin ya da pasife alın.",
+    ruleCharged:
+      "Bu kuralla {date} gününe kadar gecikme farkı işlendi; o güne kadarki koşullar değiştirilemez. Yeni oranı daha sonraki bir günden başlatın.",
+    alreadyPaid: "Bu borç ödenmiş; vadesi ertelenemez.",
+    nothingToPostpone: "Bu günden sonra vadesi gelen ödenmemiş taksit yok.",
+    nothingToChange:
+      "Planın ödenmemiş taksiti yok; değiştirilecek bir şey yok.",
+    planWouldBeEmpty:
+      "Planın ödenmiş taksiti yok ve yeni taksit girilmedi. Planı iptal edin.",
+    notLatestChange:
+      "Yalnız planın son değişikliği geri alınabilir. Önce sonraki değişikliği geri alın.",
+    changeUndone: "Bu değişiklik zaten geri alınmış.",
+    changePaid:
+      "Yeni taksitlere ödeme alınmış; değişiklik geri alınamaz. Önce tahsilatı geri alın.",
+    planMoved:
+      "Plan bu değişiklikten sonra başka bir işlemle değişti; değişiklik geri alınamaz.",
+    chargePaid:
+      "Bu borcun gecikme farkına ödeme alınmış. Önce tahsilatı geri alın.",
+    noLateRule:
+      "Bu borç için erken ödeme iskontosu tanımlı değil. Önce kuralı tanımlayın.",
+    notEarly:
+      "Ödeme erken sayılmıyor: iskonto için en geç {date} gününde ödenmeliydi.",
+    nothingToDiscount:
+      "Bu ödeme için verilecek iskonto yok: ödeme bu borca sayılmamış, iskontosu verilmiş ya da borç kapanmış.",
+    refundAboveCharge:
+      "İade, yazılan borcu aşıyor. En çok {max} iade edilebilir.",
   },
   records: {
     schedule: "Dönemsel borçlandırma",
     plan: "Ödeme planı",
     accrual: "Tahakkuk satırı",
     recurring: "Tekrarlayan tahakkuk",
+    revenueItem: "Gelir kalemi",
+    lateRule: "Gecikme kuralı",
+    charge: "Gecikme farkı ya da iskonto",
+    postponement: "Erteleme",
+    planChange: "Plan değişikliği",
+    installment: "Taksit",
+    movement: "Cari hareketi",
+    recurringTask: "Tekrarlayan kayıt",
+    recurringRun: "Tekrarlayan kaydın oluşumu",
   },
   fields: {
     required: "Bu alan zorunlu.",
@@ -54,6 +94,44 @@ const BILLING_SCHEDULE_TEXTS = {
     ruleInvalid: "Tekrar kuralı geçersiz: {reason}",
     rulePeriodsOnly:
       "Dönem kuralı saat, istisna gün ve tatil kaydırması taşıyamaz; vadeyi iş gününe kaydırma seçeneğiyle ayarlayın.",
+    invalidPercent: "%0 ile %{max} arasında bir oran girin.",
+    ratesOrder: "Oranların başlangıç günleri artan sırada olmalı.",
+    codeTaken: "Bu kod başka bir kalemde kullanılıyor.",
+    scopeConflict: "Kural ya bir cariye özel ya da genel olabilir.",
+    reasonTooShort: "Gerekçe yazın (en az 3 karakter).",
+    laterDate: "Bugünkü vadeden ({date}) sonraki bir gün seçin.",
+    postponeBy: "Kaç gün ya da kaç ay erteleneceğini girin (yalnız biri).",
+    differenceTooLow: "Düşülen tutar kalan borcu ({max}) aşamaz.",
+    accountOrCurrency: "Para birimi carinin para birimiyle aynı olmalı.",
+    accountRequired: "Bir cari hesap seçin.",
+    unitsTooMany: "Dönemdeki gün sayısını ({max}) aşamaz.",
+    paymentRequired: "Listeden bir tahsilat seçin.",
+  },
+  lateBases: {
+    monthly30: "Aylık oran (30 gün)",
+    annual365: "Yıllık oran (365 gün)",
+    annual360: "Yıllık oran (360 gün)",
+  },
+  chargeKinds: {
+    late: "Gecikme farkı",
+    discount: "Erken ödeme iskontosu",
+  },
+  chargeStatuses: {
+    active: "İşlendi",
+    waived: "Vazgeçildi",
+    reversed: "Geri alındı",
+  },
+  accrualPurposes: {
+    late_charge: "Gecikme farkı",
+    early_discount: "Erken ödeme iskontosu",
+    attendance_refund: "Devamsızlık iadesi",
+    attendance_charge: "Katılım ücreti",
+  },
+  installmentStates: {
+    paid: "Ödendi",
+    partial: "Kısmen ödendi",
+    waiting: "Bekliyor",
+    overdue: "Gecikti",
   },
   planKinds: {
     installment: "Taksitli satış",
@@ -99,6 +177,12 @@ const BILLING_SCHEDULE_TEXTS = {
     planCancelled: "Plan iptal edildi: {name}",
     downPayment: "{name} peşinat",
     installment: "{name} {seq}. taksit",
+    planChanged: "Plan değişti: {name}",
+    changeUndone: "Plan değişikliği geri alındı: {name}",
+    lateCharge: "{reference} gecikme farkı ({date} gününe kadar)",
+    earlyDiscount: "{reference} erken ödeme iskontosu",
+    attendanceRefund: "{period} devamsızlık iadesi ({units} gün)",
+    attendanceCharge: "{period} katılım ücreti ({units} gün)",
   },
 } as const;
 

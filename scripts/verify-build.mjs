@@ -6,14 +6,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
-// The pure entry may load the pure entries of data, date, decimal, recurrence and tr-codes, never
-// data's SQLite or Node layers; the SQLite entry adds data's SQLite layer and tr (sort keys) and
-// reaches the pure one by the package's published name.
+// The pure entry may load the pure entries of data, date, decimal, recurrence, tr and tr-codes,
+// never data's SQLite or Node layers; the SQLite entry adds data's SQLite layer and party's pure
+// entry (its settling kinds) and reaches the pure one by the package's published name.
 const PURE = [
   "@handijitcom/data",
   "@handijitcom/date",
   "@handijitcom/decimal",
   "@handijitcom/recurrence",
+  "@handijitcom/tr",
   "@handijitcom/tr-codes",
 ];
 const ALLOWED = {
@@ -22,7 +23,7 @@ const ALLOWED = {
     ...PURE,
     "@handijitcom/data/sqlite",
     "@handijitcom/domain-billing-schedule",
-    "@handijitcom/tr",
+    "@handijitcom/domain-party",
   ],
 };
 

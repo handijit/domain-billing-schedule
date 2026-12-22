@@ -4,6 +4,7 @@ import {
   createDataContext,
   initCompany,
   migrateDataTables,
+  migrateModule,
 } from "@handijitcom/data/sqlite";
 import {
   createPartyStore,
@@ -25,7 +26,7 @@ import {
 import { monthly, refused, setup, tl } from "../support/billing";
 
 describe("the schema", () => {
-  test("one step, idempotent, in a transaction the host gives", () => {
+  test("two steps, idempotent, in a transaction the host gives", () => {
     const db = new DatabaseSync(":memory:");
     migrateDataTables(db);
     migratePartySchema(db);
@@ -45,16 +46,15 @@ describe("the schema", () => {
     };
     expect(migrateBillingScheduleSchema(db, { transaction })).toEqual({
       from: 0,
-      to: 1,
+      to: 2,
     });
     expect(used).toBe(1);
-    expect(migrateBillingScheduleSchema(db)).toEqual({ from: 1, to: 1 });
+    expect(migrateBillingScheduleSchema(db)).toEqual({ from: 2, to: 2 });
     expect(billingScheduleSchemaVersion(db)).toBe(
       BILLING_SCHEDULE_SCHEMA_VERSION
     );
-    expect(BILLING_SCHEDULE_SCHEMA_STEPS).toEqual([
-      BILLING_SCHEDULE_SCHEMA_SQL,
-    ]);
+    expect(BILLING_SCHEDULE_SCHEMA_STEPS).toHaveLength(2);
+    expect(BILLING_SCHEDULE_SCHEMA_STEPS[0]).toBe(BILLING_SCHEDULE_SCHEMA_SQL);
     const tables = (
       db
         .prepare(
@@ -64,9 +64,16 @@ describe("the schema", () => {
     ).map((row) => row.name);
     expect(tables).toEqual([
       "billingschedule_accrual",
+      "billingschedule_charge",
+      "billingschedule_due_override",
       "billingschedule_installment",
+      "billingschedule_late_rule",
       "billingschedule_plan",
+      "billingschedule_plan_change",
       "billingschedule_recurring",
+      "billingschedule_recurring_run",
+      "billingschedule_recurring_task",
+      "billingschedule_revenue_item",
       "billingschedule_schedule",
       "billingschedule_schema",
     ]);
@@ -81,9 +88,16 @@ describe("the schema", () => {
       BILLING_SCHEDULE_MODULE.tables.map((table) => table.name).sort()
     ).toEqual([
       "billingschedule_accrual",
+      "billingschedule_charge",
+      "billingschedule_due_override",
       "billingschedule_installment",
+      "billingschedule_late_rule",
       "billingschedule_plan",
+      "billingschedule_plan_change",
       "billingschedule_recurring",
+      "billingschedule_recurring_run",
+      "billingschedule_recurring_task",
+      "billingschedule_revenue_item",
       "billingschedule_schedule",
       "billingschedule_schema",
     ]);
@@ -105,6 +119,141 @@ describe("the schema", () => {
       for (const column of Object.keys(table.columns))
         expect(columns.has(column), `${table.name}.${column}`).toBe(true);
     }
+  });
+});
+
+describe("a file of version 1", () => {
+  test("its rows stay as they are and take the new work", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    migrateDataTables(db);
+    migratePartySchema(db);
+    migrateModule(db, {
+      name: "billingschedule",
+      steps: [BILLING_SCHEDULE_SCHEMA_SQL],
+    });
+    const data = createDataContext(db, {
+      now: () => Date.parse("2026-11-12T07:00:00.000Z"),
+    });
+    const party = createPartyStore(data, {
+      kinds: BILLING_SCHEDULE_MOVEMENT_KINDS,
+    });
+    const ali = party.accounts.ensure(
+      party.contacts.save({ kind: "customer", name: "Ali" }).id
+    ).id;
+    // A plan of one posted line and a recurring charge, as version 1 wrote them.
+    const at = "2026-10-01T00:00:00.000Z";
+    const id = (n: number): string =>
+      `0193a3c4-7e21-7a3b-9c4d-0000000000${String(n)}`;
+    const insert = (table: string, row: Record<string, string | number>) =>
+      db
+        .prepare(
+          `INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.keys(
+            row
+          )
+            .map(() => "?")
+            .join(", ")})`
+        )
+        .run(...Object.values(row));
+    const common = { version: 1, created_at: at, updated_at: at };
+    insert("billingschedule_plan", {
+      ...common,
+      id: id(10),
+      account_id: ali,
+      kind: "installment",
+      direction: "receivable",
+      name: "Eski",
+      date: "2026-10-01",
+      currency: "TRY",
+      total: 1000,
+      count: 1,
+      method: "equal",
+      accrue: "on_create",
+      business_day: "none",
+      status: "active",
+    });
+    const movement = party.ledger.post({
+      accountId: ali,
+      date: "2026-10-01",
+      dueDate: "2026-10-31",
+      kind: "installment",
+      side: "debit",
+      amount: tl(10),
+      sourceType: "billingschedule.accrual",
+      sourceId: id(12),
+    });
+    db.exec("PRAGMA foreign_keys = OFF");
+    insert("billingschedule_installment", {
+      ...common,
+      id: id(11),
+      plan_id: id(10),
+      seq: 1,
+      kind: "installment",
+      due_date: "2026-10-31",
+      amount: 1000,
+      status: "accrued",
+      accrual_id: id(12),
+    });
+    insert("billingschedule_accrual", {
+      ...common,
+      id: id(12),
+      account_id: ali,
+      kind: "installment",
+      side: "debit",
+      accrual_key: `installment:${id(11)}`,
+      plan_id: id(10),
+      installment_id: id(11),
+      date: "2026-10-01",
+      due_date: "2026-10-31",
+      amount: 1000,
+      currency: "TRY",
+      rate: 1_000_000,
+      amount_base: 1000,
+      party_movement_id: movement.id,
+      reference: "Eski",
+      description: "Eski 1. taksit",
+    });
+    insert("billingschedule_recurring", {
+      ...common,
+      id: id(13),
+      name: "Kira",
+      name_sort: "kira",
+      rule: '{"schema":1,"frequency":"monthly","start":"2026-11-01"}',
+      account_id: ali,
+      amount: 500,
+      currency: "TRY",
+      status: "active",
+    });
+    db.exec("PRAGMA foreign_keys = ON");
+    expect(migrateBillingScheduleSchema(db)).toEqual({ from: 1, to: 2 });
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    const service = createBillingScheduleService(data, {
+      ledger: party.ledger,
+    });
+    const plan = service.getPlan(id(10) as never);
+    expect([
+      plan.revenueItemId,
+      plan.installments[0]?.effectiveDueDate,
+    ]).toEqual([null, "2026-10-31"]);
+    expect(service.listOverdue()[0]).toMatchObject({
+      purpose: null,
+      daysOverdue: 12,
+    });
+    expect(service.runRecurring({ asOf: "2026-11-12" }).created).toHaveLength(
+      1
+    );
+    const change = service.changePlan({
+      planId: plan.id,
+      version: plan.version,
+      date: "2026-11-12",
+      reason: "Yeniden",
+      count: 3,
+      firstDue: "2026-12-31",
+    });
+    expect(change.after.lines.map((line) => line.amount)).toEqual([
+      333, 333, 334,
+    ]);
+    expect(party.ledger.balance(ali).balance).toBe(1500);
   });
 });
 

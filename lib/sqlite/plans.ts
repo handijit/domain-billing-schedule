@@ -1,18 +1,13 @@
 import type { Row } from "@handijitcom/data";
-import { asKurus } from "@handijitcom/decimal";
 import {
+  BILLING_SCHEDULE_RECORD_TYPES,
   fillText,
-  lineDates,
-  monthlyRule,
-  planLines,
   validatePlanInput,
 } from "@handijitcom/domain-billing-schedule";
 import type {
   Accrual,
   BillingScheduleApi,
   CancelPlanResult,
-  Installment,
-  Plan,
   PlanDetail,
   PlanId,
   PlanInput,
@@ -22,14 +17,17 @@ import type {
   RunResult,
 } from "@handijitcom/domain-billing-schedule";
 
-import type { Context, PostRates as Rates } from "./context";
-import { toInstallment, toPlan } from "./rows";
+import type { ChargeBook } from "./charges";
+import { filtersOf } from "./context";
+import type { Context } from "./context";
+import type { PlanParts } from "./plan-lines";
+import { toPlan } from "./rows";
 
 // Payment plans: a down payment and instalments, worked out once when the plan is made (equal
 // parts with the kuruş difference on the last, or the lines as given) and each posted to the
 // party ledger once, under the key `installment:<line>`: all when the plan is made
-// (`on_create`), each on its due date (`on_due`, `runPlans`), or never (`none`, a plan that only
-// keeps the dates). A plan is cancelled whole while nothing of it is paid.
+// (`on_create`), each on the day it is expected (`on_due`, `runPlans`), or never (`none`, a plan
+// that only keeps the dates). A plan is cancelled whole while nothing of it is paid.
 
 type PlansPart = Pick<
   BillingScheduleApi,
@@ -41,35 +39,22 @@ type PlansPart = Pick<
   | "runPlans"
 >;
 
-const createPlans = (ctx: Context): PlansPart => {
+const createPlans = (
+  ctx: Context,
+  parts: PlanParts,
+  charges: ChargeBook
+): PlansPart => {
   const { stores, texts } = ctx;
-
-  const installmentsOf = (planId: PlanId): Installment[] =>
-    stores.installment
-      .list({ where: "plan_id = ?", params: [planId], orderBy: "seq" })
-      .map(toInstallment);
-
-  const planOf = (id: PlanId): Plan =>
-    toPlan(ctx.found(stores.plan.get(id), "plan"));
-
-  const getPlan = (id: PlanId): PlanDetail => ({
-    ...planOf(id),
-    installments: installmentsOf(id),
-  });
+  const { planOf, installmentsOf, linesFor, postOrCancel } = parts;
+  const getPlan = parts.detailOf;
 
   const listPlans = (query: PlanQuery = {}): PlanDetail[] => {
-    const where: string[] = [];
-    const params: string[] = [];
-    for (const [column, value] of [
+    const { where, params } = filtersOf([
       ["account_id", query.accountId],
       ["source_type", query.sourceType],
       ["source_id", query.sourceId],
       ["status", query.status],
-    ] as const) {
-      if (value === undefined) continue;
-      where.push(`${column} = ?`);
-      params.push(value);
-    }
+    ]);
     return stores.plan
       .list({
         ...(where.length === 0 ? {} : { where: where.join(" AND "), params }),
@@ -81,109 +66,16 @@ const createPlans = (ctx: Context): PlansPart => {
       });
   };
 
-  /** Runs `work` and turns a rule that cannot give its dates into the form's error. */
-  const datesOf = (work: () => string[]): string[] => {
-    try {
-      return work();
-    } catch (error) {
-      return ctx.fail("invalid", {}, { rule: (error as Error).message });
-    }
-  };
-
-  /** The lines of a checked plan, due dates moved off holidays as the plan says. */
-  const linesFor = (input: PlanInput): PlanLine[] => {
-    const businessDay = input.businessDay ?? "none";
-    const roll = (date: string): string => ctx.roll(date, businessDay);
-    const method = input.method ?? "equal";
-    const count = input.count ?? 0;
-    const dates =
-      method === "manual"
-        ? []
-        : datesOf(
-            () =>
-              input.dates?.slice() ??
-              lineDates(
-                input.rule ?? monthlyRule(input.firstDue as string, count),
-                count
-              )
-          ).map(roll);
-    return planLines({
-      method,
-      total: input.total,
-      downPayment: asKurus(input.downPayment ?? 0),
-      downPaymentDate: input.downPaymentDate ?? input.date,
-      dueDates: dates,
-      lines: (input.lines ?? []).map((line) => ({
-        amount: line.amount,
-        dueDate: roll(line.dueDate),
-      })),
-    });
-  };
-
   const previewPlan = (input: PlanInput): PlanLine[] => {
     ctx.invalid(validatePlanInput(input, texts));
     return linesFor(input);
-  };
-
-  const describe = (plan: Plan, line: Installment): string =>
-    fillText(
-      line.kind === "down_payment"
-        ? texts.descriptions.downPayment
-        : texts.descriptions.installment,
-      { name: plan.name, seq: line.seq }
-    );
-
-  /** Posts a plan's line to the party ledger and marks it accrued. */
-  const accrueLine = (
-    plan: Plan,
-    line: Installment,
-    date: string,
-    rates: Rates
-  ): Accrual => {
-    const accrual = ctx.insertAccrual(
-      {
-        accountId: plan.accountId,
-        kind: "installment",
-        side: plan.direction === "receivable" ? "debit" : "credit",
-        movementKind: "installment",
-        key: `installment:${line.id}`,
-        planId: plan.id,
-        installmentId: line.id,
-        sourceType: plan.sourceType,
-        sourceId: plan.sourceId,
-        date,
-        dueDate: line.dueDate,
-        amount: line.amount,
-        reference: plan.name,
-        description: describe(plan, line),
-      },
-      rates
-    );
-    stores.installment.update(line.id, line.version, {
-      status: "accrued",
-      accrual_id: accrual.id,
-    });
-    return accrual;
-  };
-
-  /** Posts a waiting line, or cancels a line of nothing: the ledger refuses 0. */
-  const postOrCancel = (
-    plan: Plan,
-    line: Installment,
-    date: string,
-    rates: Rates
-  ): Accrual | null => {
-    if (line.amount === 0) {
-      stores.installment.update(line.id, line.version, { status: "cancelled" });
-      return null;
-    }
-    return accrueLine(plan, line, date, rates);
   };
 
   const createPlan = (input: PlanInput): PlanDetail =>
     ctx.tx(() => {
       ctx.invalid(validatePlanInput(input, texts));
       const account = ctx.account(input.accountId);
+      const revenueItem = ctx.revenueItem(input.revenueItemId);
       const lines = linesFor(input);
       const row = stores.plan.insert({
         account_id: account.id,
@@ -191,6 +83,7 @@ const createPlans = (ctx: Context): PlansPart => {
         direction: input.direction ?? "receivable",
         source_type: input.sourceType ?? null,
         source_id: input.sourceId ?? null,
+        revenue_item_id: revenueItem?.id ?? null,
         name: input.name.trim(),
         date: input.date,
         currency: account.currency,
@@ -214,6 +107,7 @@ const createPlans = (ctx: Context): PlansPart => {
           amount: line.amount,
           status: "planned",
           accrual_id: null,
+          settled_amount: 0,
         });
       if (plan.accrue === "on_create")
         for (const line of installmentsOf(plan.id))
@@ -230,10 +124,7 @@ const createPlans = (ctx: Context): PlansPart => {
   ): CancelPlanResult =>
     ctx.tx(() => {
       const plan = planOf(id);
-      if (plan.status !== "active")
-        ctx.fail("planNotActive", {
-          status: texts.planStatuses[plan.status],
-        });
+      parts.assertActive(plan);
       // An accrued line's accrual is live: a reversal by hand sets the line back to planned.
       const posted = installmentsOf(id)
         .filter((line) => line.status === "accrued")
@@ -244,6 +135,17 @@ const createPlans = (ctx: Context): PlansPart => {
       const why =
         reason ??
         fillText(texts.descriptions.planCancelled, { name: plan.name });
+      for (const line of installmentsOf(id)) {
+        const { installment } = BILLING_SCHEDULE_RECORD_TYPES;
+        if (charges.isPaid(installment, line.id)) ctx.fail("chargePaid");
+        charges.takeBack(installment, line.id, why);
+        const postponement = ctx.postponementOf(installment, line.id);
+        if (postponement !== undefined)
+          stores.postponement.remove(
+            postponement.id as string,
+            postponement.version as number
+          );
+      }
       const reversed = posted.map((row) => ctx.reverse(row, why));
       for (const line of installmentsOf(id))
         if (line.status !== "cancelled")
@@ -270,9 +172,17 @@ const createPlans = (ctx: Context): PlansPart => {
       for (const plan of plans) {
         let moved = false;
         for (const line of installmentsOf(plan.id))
-          if (line.status === "planned" && line.dueDate <= input.upTo) {
+          if (
+            line.status === "planned" &&
+            line.effectiveDueDate <= input.upTo
+          ) {
             moved = true;
-            const posted = postOrCancel(plan, line, line.dueDate, input);
+            const posted = postOrCancel(
+              plan,
+              line,
+              line.effectiveDueDate,
+              input
+            );
             if (posted !== null) created.push(posted);
           }
         if (moved) ctx.emit({ type: "plan.updated", planId: plan.id });

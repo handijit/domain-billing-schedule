@@ -13,6 +13,7 @@ describe("the public API", () => {
       [
         "ACCRUAL_SOURCE_TYPE",
         "ACCRUE_MODES",
+        "ATTENDANCE_KINDS",
         "BILLING_SCHEDULE_API_METHODS",
         "BILLING_SCHEDULE_ERROR_REVIVERS",
         "BILLING_SCHEDULE_MOVEMENT_KINDS",
@@ -24,8 +25,10 @@ describe("the public API", () => {
         "BillingScheduleError",
         "DIRECTIONS",
         "LAST_DAY",
+        "LATE_BASES",
         "MAX_DAYS",
         "MAX_INSTALLMENTS",
+        "MAX_RATE_PCT",
         "PLAN_KINDS",
         "PLAN_METHODS",
         "PRORATIONS",
@@ -36,25 +39,39 @@ describe("the public API", () => {
         "createBillingScheduleClient",
         "createBillingScheduleDispatcher",
         "daysIn",
+        "earlyDiscount",
         "fieldErrorsOf",
         "fillText",
         "hasErrors",
         "inHolidayCalendar",
         "isBillingScheduleError",
         "isPeriodRule",
+        "lastEarlyDay",
+        "lateCharge",
         "lineDates",
         "mergeBillingScheduleTexts",
         "monthlyRule",
+        "paidEarlyDiscount",
         "periodsBetween",
         "planLines",
         "prorate",
+        "resumeDay",
         "reviveBillingScheduleError",
         "rollDue",
+        "sameOccurrences",
+        "spreadPayments",
         "toFieldIssues",
         "validateAccrualInput",
+        "validateAttendanceLineInput",
         "validateCancelPeriodInput",
+        "validateLateRuleInput",
+        "validatePlanChangeInput",
         "validatePlanInput",
+        "validatePostponeInput",
+        "validatePostponePlanInput",
         "validateRecurringInput",
+        "validateRecurringTaskInput",
+        "validateRevenueItemInput",
         "validateScheduleInput",
       ].sort()
     );
@@ -88,6 +105,8 @@ describe("the public API", () => {
     );
     for (const list of [
       pure.ACCRUE_MODES,
+      pure.ATTENDANCE_KINDS,
+      pure.LATE_BASES,
       pure.BUSINESS_DAY_RULES,
       pure.DIRECTIONS,
       pure.PRORATIONS,
@@ -96,6 +115,8 @@ describe("the public API", () => {
       pure.BILLING_SCHEDULE_API_METHODS,
     ])
       expect(Object.isFrozen(list)).toBe(true);
-    expect([pure.MAX_DAYS, pure.MAX_INSTALLMENTS]).toEqual([3650, 600]);
+    expect([pure.MAX_DAYS, pure.MAX_INSTALLMENTS, pure.MAX_RATE_PCT]).toEqual([
+      3650, 600, 100_000,
+    ]);
   });
 });

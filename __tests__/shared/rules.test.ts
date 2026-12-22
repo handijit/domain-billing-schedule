@@ -12,7 +12,10 @@ import {
   periodsBetween,
   planLines,
   prorate,
+  resumeDay,
   rollDue,
+  sameOccurrences,
+  spreadPayments,
 } from "../../lib/index";
 
 describe("the arithmetic", () => {
@@ -112,5 +115,60 @@ describe("the arithmetic", () => {
         dueDates: [],
       })
     ).toEqual([{ kind: "down_payment", dueDate: "2026-11-01", amount: 100 }]);
+  });
+
+  test("a changed rule goes on from the old rule's next period", () => {
+    const from = (more: object) =>
+      ({
+        schema: 1,
+        frequency: "monthly",
+        start: "2026-01-05",
+        ...more,
+      }) as never;
+    expect(sameOccurrences(from({}), from({ end: { count: 3 } }))).toBe(true);
+    expect(sameOccurrences(from({}), from({ start: "2026-01-01" }))).toBe(
+      false
+    );
+    expect(resumeDay(from({}), "2026-03-05")).toBe("2026-04-01");
+    // Its end does not matter: the next period is where another rule starts.
+    expect(resumeDay(from({ end: { count: 3 } }), "2026-03-05")).toBe(
+      "2026-04-01"
+    );
+    expect(resumeDay(from({ frequency: "yearly" }), "2026-01-05")).toBe(
+      "2027-01-01"
+    );
+    expect(resumeDay(from({ frequency: "weekly" }), "2026-01-05")).toBe(
+      "2026-01-12"
+    );
+    expect(resumeDay(from({ frequency: "daily" }), "2026-01-05")).toBe(
+      "2026-01-06"
+    );
+  });
+
+  test("payments fill the settled parts, then the earliest lines", () => {
+    const line = (id: string, seq: number, dueDate: string, settled = 0) => ({
+      id,
+      seq,
+      dueDate,
+      amount: 100,
+      settled,
+    });
+    const spread = spreadPayments(
+      [
+        line("late", 1, "2026-05-01", 40),
+        line("b", 3, "2026-02-01"),
+        line("a", 2, "2026-02-01"),
+      ],
+      [
+        { date: "2026-03-01", amount: 120 },
+        { date: "2026-01-01", amount: 30 },
+      ]
+    );
+    expect(spread.get("late")).toEqual([
+      { date: "2026-01-01", amount: 30 },
+      { date: "2026-03-01", amount: 10 },
+    ]);
+    expect(spread.get("a")).toEqual([{ date: "2026-03-01", amount: 100 }]);
+    expect(spread.get("b")).toEqual([{ date: "2026-03-01", amount: 10 }]);
   });
 });

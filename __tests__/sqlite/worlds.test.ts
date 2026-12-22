@@ -17,11 +17,11 @@ const random = (seed: number) => {
   return { int, pick };
 };
 
-const WORLDS = 30;
+const WORLDS = 60;
 const STEPS = 30;
 
-// Random worlds of schedules, plans, recurring charges, charges by hand, payments, reversals
-// and cancellations, each followed by the invariants every world keeps: a run repeated writes
+// Random worlds of schedules, plans, recurring charges, charges by hand, payments, reversals,
+// cancellations, plan changes and their undoing, postponements and late interest, each followed by the invariants every world keeps: a run repeated writes
 // nothing; no two live lines share a key; a live line's movement is live and a reversed line's
 // is reversed; a plan line is accrued exactly when its line is live; and each account's ledger
 // balance is its live lines minus its payments, to the kuruş.
@@ -33,6 +33,13 @@ describe("random worlds", () => {
       const accounts = [ali, supplier];
       const paid = new Map<string, number>(accounts.map((id) => [id, 0]));
       let today = "2026-01-01";
+      service.saveLateRule({
+        name: "Genel",
+        isGeneral: true,
+        ratePct: 450 as never,
+        graceDays: int(0, 5),
+        startsOn: today,
+      });
       const refusal = (work: () => unknown): void => {
         try {
           work();
@@ -43,7 +50,7 @@ describe("random worlds", () => {
       for (let step = 0; step < STEPS; step += 1) {
         today = addDays(today, int(0, 20));
         const account = pick(accounts);
-        switch (int(0, 8)) {
+        switch (int(0, 13)) {
           case 0:
             service.saveSchedule({
               accountId: account,
@@ -118,7 +125,64 @@ describe("random worlds", () => {
             }
             break;
           }
+          case 8: {
+            const plans = service
+              .listPlans({ status: "active" })
+              .filter((plan) => plan.accrue !== "none");
+            if (plans.length > 0) {
+              const plan = pick(plans);
+              refusal(() =>
+                service.changePlan({
+                  planId: plan.id,
+                  version: plan.version,
+                  date: today,
+                  reason: "Değişiklik",
+                  count: int(1, 5),
+                  firstDue: addDays(today, int(0, 30)),
+                  difference: pick([0, 0, tl(int(1, 40)), -int(1, 900)]),
+                })
+              );
+            }
+            break;
+          }
+          case 9: {
+            const plans = service.listPlans();
+            const changes =
+              plans.length === 0 ? [] : service.listPlanChanges(pick(plans).id);
+            if (changes.length > 0)
+              refusal(() => service.undoPlanChange(pick(changes).id));
+            break;
+          }
+          case 10: {
+            const plans = service.listPlans({ status: "active" });
+            if (plans.length > 0)
+              refusal(() =>
+                service.postponePlan({
+                  planId: pick(plans).id,
+                  days: int(1, 45),
+                  reason: "Erteleme",
+                })
+              );
+            break;
+          }
+          case 11: {
+            const [postponement] = service.listPostponements();
+            if (postponement !== undefined)
+              service.undoPostponement(postponement.id, postponement.version);
+            break;
+          }
+          case 12: {
+            const charges = service.listCharges({ status: "active" });
+            if (charges.length > 0)
+              service.reverseCharges({
+                chargeIds: [pick(charges).id],
+                waive: int(0, 1) === 0,
+              });
+            break;
+          }
           default:
+            service.applyLateCharges({ asOf: today });
+            expect(service.applyLateCharges({ asOf: today })).toEqual([]);
             break;
         }
         service.runSchedules({ upTo: today });
@@ -147,6 +211,16 @@ describe("random worlds", () => {
         else
           expect(movement?.reversedBy === null).toBe(line.reversedBy === null);
       }
+      // A charge counts exactly while its line is posted.
+      for (const charge of service.listCharges())
+        expect(charge.status === "active").toBe(
+          live.some((line) => line.id === charge.accrualId)
+        );
+      // A plan is always the sum of its lines, whatever was changed and taken back.
+      for (const plan of service.listPlans())
+        expect(
+          plan.installments.reduce((sum, line) => sum + line.amount, 0)
+        ).toBe(plan.total);
       for (const plan of service.listPlans())
         for (const installment of plan.installments) {
           const line = live.find(

@@ -6,6 +6,43 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
+### Added
+
+- **Late interest** (`saveLateRule`, `previewLateCharges`, `applyLateCharges`): simple, by days, on a
+  monthly (30) or yearly (365, 360) basis, with dated rates and grace days; a rule of an account,
+  of a revenue item or general. Each day of a debt is charged once, whatever is run again.
+- **The early payment discount** (`previewEarlyDiscounts`, `applyEarlyDiscount`) and taking either
+  back (`reverseCharges`, with `waive` for forgiven interest).
+- **Plan changes** (`previewPlanChange`, `changePlan`, `undoPlanChange`, `listPlanChanges`) and what
+  is paid of a plan line by line (`getPlanStanding`, `listDueInstallments`), also for a plan that
+  posts nothing (the `planDebts` option).
+- **Postponements** (`postpone`, `postponePlan`, `undoPostponement`, `listPostponements`) of a plan
+  line, an accrual line or another package's record; `effectiveDueDate` on lines and instalments.
+- **Recurring tasks** (`saveRecurringTask`, `runRecurringTasks`, `undoRecurringRun`): the host's
+  work on each occurrence (the `recurringHandlers` option), once each.
+- **Revenue items** (`saveRevenueItem` …) and `revenueItemId` on schedules, plans and lines.
+- **Attendance lines** (`setAttendanceLine`): a month's refund or charge by days, the refund limited
+  to what was charged.
+- `movePartyAccount` for `domain-party`'s `onAccountMerge`.
+- Schema step 2: seven new tables and empty columns on the first ones; a file's rows stay as they
+  are.
+
+### Changed
+
+- The peer `@handijitcom/date` is `^1.3.0`.
+- `reverseAccrual`, `cancelPeriod` and `cancelPlan` take back the late interest and discounts of the
+  lines they reverse; `cancelPeriod` skips and `cancelPlan` refuses a line whose interest is paid.
+
+### Fixed
+
+- A recurring charge whose rule changes in the middle of a period no longer charges that period a
+  second time: it goes on from the old rule's next period (`resumeOn`).
+- The refusal of plan lines that do not add up shows the total in lira, not in kuruş; `keyConflict`
+  names the period instead of the technical key; `outsideHolidayCalendar` shows the day as
+  GG.AA.YYYY.
+
 ## [1.0.1] - 2026-12-19
 
 ### Changed

@@ -15,4 +15,32 @@ type AccrualId = Id<"billingschedule.accrual">;
 /** A recurring charge (tekrarlayan tahakkuk, `billingschedule_recurring`). */
 type RecurringId = Id<"billingschedule.recurring">;
 
-export type { AccrualId, InstallmentId, PlanId, RecurringId, ScheduleId };
+/** What a charge is for (gelir kalemi, `billingschedule_revenue_item`). */
+type RevenueItemId = Id<"billingschedule.revenue_item">;
+/** A late payment and early payment rule (`billingschedule_late_rule`). */
+type LateRuleId = Id<"billingschedule.late_rule">;
+/** Late interest charged, or an early payment discount given (`billingschedule_charge`). */
+type ChargeId = Id<"billingschedule.charge">;
+/** A postponed due date (erteleme, `billingschedule_due_override`). */
+type PostponementId = Id<"billingschedule.due_override">;
+/** A change of a payment plan (`billingschedule_plan_change`). */
+type PlanChangeId = Id<"billingschedule.plan_change">;
+/** A recurring task the host carries out (`billingschedule_recurring_task`). */
+type RecurringTaskId = Id<"billingschedule.recurring_task">;
+/** An occurrence of a recurring task carried out (`billingschedule_recurring_run`). */
+type RecurringRunId = Id<"billingschedule.recurring_run">;
+
+export type {
+  AccrualId,
+  ChargeId,
+  InstallmentId,
+  LateRuleId,
+  PlanChangeId,
+  PlanId,
+  PostponementId,
+  RecurringId,
+  RecurringRunId,
+  RecurringTaskId,
+  RevenueItemId,
+  ScheduleId,
+};

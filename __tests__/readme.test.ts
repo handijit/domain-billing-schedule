@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { createDataContext, migrateDataTables } from "@handijitcom/data/sqlite";
-import { asKurus } from "@handijitcom/decimal";
+import { asKurus, asPct2 } from "@handijitcom/decimal";
 import {
   createPartyStore,
   migratePartySchema,
@@ -52,4 +52,53 @@ test("quick start", () => {
     "2026-10-11",
     "2026-11-11",
   ]);
+
+  const plan = billing.createPlan({
+    accountId,
+    name: "Pano",
+    date: "2026-11-12",
+    total: asKurus(1_000_00),
+    count: 3,
+    firstDue: "2026-11-30",
+  });
+  expect(plan.installments.map((line) => [line.dueDate, line.amount])).toEqual([
+    ["2026-11-30", 333_33],
+    ["2026-12-30", 333_33],
+    ["2027-01-30", 333_34],
+  ]);
+  billing.saveLateRule({
+    name: "Genel",
+    isGeneral: true,
+    ratePct: asPct2(3_00),
+    startsOn: "2026-11-12",
+  });
+  billing.postponePlan({
+    planId: plan.id,
+    months: 1,
+    from: "2026-12-01",
+    reason: "Müşteri istedi",
+  });
+  const late = () =>
+    billing
+      .applyLateCharges({
+        asOf: "2026-12-30",
+        baseIds: [plan.installments[0]?.id as string],
+      })
+      .map((charge) => charge.amount);
+  expect(late()).toEqual([10_00]);
+  expect(late()).toEqual([]);
+  const change = billing.changePlan({
+    planId: plan.id,
+    version: plan.version,
+    date: "2026-12-30",
+    reason: "Yeniden yapılandırma",
+    count: 6,
+    firstDue: "2027-01-31",
+  });
+  expect(billing.getPlanStanding(plan.id)).toMatchObject({
+    open: 1_000_00,
+    lines: { length: 6 },
+  });
+  billing.undoPlanChange(change.id);
+  expect(billing.getPlan(plan.id).installments).toHaveLength(3);
 });

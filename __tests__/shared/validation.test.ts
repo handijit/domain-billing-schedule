@@ -3,9 +3,16 @@ import { describe, expect, test } from "vitest";
 import {
   BILLING_SCHEDULE_TEXTS as T,
   validateAccrualInput,
+  validateAttendanceLineInput,
   validateCancelPeriodInput,
+  validateLateRuleInput,
+  validatePlanChangeInput,
   validatePlanInput,
+  validatePostponeInput,
+  validatePostponePlanInput,
   validateRecurringInput,
+  validateRecurringTaskInput,
+  validateRevenueItemInput,
   validateScheduleInput,
 } from "../../lib/index";
 
@@ -210,7 +217,7 @@ describe("the checks of the forms", () => {
     expect(manual([{ dueDate: null, amount: 0.5 }])).toEqual({
       "lines[0].amount": f.positiveAmount,
       "lines[0].dueDate": f.required,
-      lines: "Peşinatla satırların toplamı plan tutarına eşit olmalı (1000).",
+      lines: "Peşinatla satırların toplamı plan tutarına eşit olmalı (10,00).",
     });
     // A wrong total or date stops the shape's checks.
     expect(
@@ -308,5 +315,192 @@ describe("the checks of the forms", () => {
       "kinds.0": f.invalidChoice,
       reason: "En çok 500 karakter olabilir.",
     });
+  });
+
+  test("a revenue item and a late rule", () => {
+    expect(validateRevenueItemInput({ name: "Aidat" }, T)).toEqual({});
+    expect(
+      validateRevenueItemInput(
+        {
+          id: "x",
+          name: " ",
+          code: "c".repeat(41),
+          kind: "Aidat",
+          vatPct: 10_001,
+          lateRuleId: "y",
+          note: 1,
+        } as never,
+        T
+      )
+    ).toEqual({
+      id: f.invalidId,
+      version: f.required,
+      code: "En çok 40 karakter olabilir.",
+      name: f.required,
+      kind: f.invalidName,
+      vatPct: "%0 ile %100 arasında bir oran girin.",
+      lateRuleId: f.invalidId,
+      note: f.required,
+    });
+    expect(
+      validateLateRuleInput(
+        {
+          name: "Genel",
+          isGeneral: true,
+          ratePct: 300,
+          rates: [
+            { from: "2026-01-01", ratePct: 400 },
+            { from: "2026-07-01", ratePct: 500 },
+          ],
+        } as never,
+        T
+      )
+    ).toEqual({});
+    expect(
+      validateLateRuleInput(
+        {
+          name: "Genel",
+          isGeneral: true,
+          accountId: ID,
+          basis: "daily",
+          rates: [
+            { from: "2026-07-01", ratePct: -1 },
+            { from: "2026-07-01", ratePct: 1 },
+          ],
+          graceDays: -1,
+          startsOn: "2026-02-30",
+          earlyPct: 9_901,
+          earlyMinDays: 4_000,
+          revenueItemId: "x",
+        } as never,
+        T
+      )
+    ).toEqual({
+      isGeneral: f.scopeConflict,
+      basis: f.invalidChoice,
+      ratePct: f.required,
+      "rates.0.ratePct": "%0 ile %1000 arasında bir oran girin.",
+      "rates.1.from": f.ratesOrder,
+      graceDays: "0 ile 3650 arasında bir gün sayısı girin.",
+      startsOn: f.invalidDate,
+      earlyPct: "%0 ile %99 arasında bir oran girin.",
+      earlyMinDays: "0 ile 3650 arasında bir gün sayısı girin.",
+      revenueItemId: f.invalidId,
+    });
+  });
+
+  test("a postponement, of one record and of a plan", () => {
+    const base = {
+      sourceType: "sales.invoice",
+      sourceId: ID,
+      dueDate: "2026-12-01",
+      reason: "Müşteri istedi",
+    };
+    expect(validatePostponeInput(base, T)).toEqual({});
+    expect(
+      validatePostponeInput(
+        {
+          sourceId: ID,
+          dueDate: "x",
+          currentDueDate: "y",
+          reason: " ab ",
+        } as never,
+        T
+      )
+    ).toEqual({
+      sourceType: f.required,
+      dueDate: f.invalidDate,
+      currentDueDate: f.invalidDate,
+      reason: f.reasonTooShort,
+    });
+    expect(
+      validatePostponeInput({ ...base, reason: "r".repeat(501) }, T)
+    ).toEqual({ reason: "En çok 500 karakter olabilir." });
+    const plan = { planId: ID, reason: "Hastalık" } as never;
+    const by = (more: object) =>
+      validatePostponePlanInput({ ...(plan as object), ...more } as never, T);
+    expect(by({ days: 10 })).toEqual({});
+    expect(by({ months: 1, from: "2026-12-01" })).toEqual({});
+    for (const more of [
+      {},
+      { days: 1, months: 1 },
+      { days: 0 },
+      { months: 1.5 },
+      { days: 3_651 },
+    ])
+      expect(by(more)).toEqual({ days: f.postponeBy });
+  });
+
+  test("a plan change", () => {
+    const check = (more: object, carried = 1_000) =>
+      validatePlanChangeInput(
+        { planId: ID, date: "2026-11-01", ...more } as never,
+        carried as never,
+        T
+      );
+    expect(check({ count: 2, firstDue: "2026-12-01" })).toEqual({});
+    expect(check({ count: 2, firstDue: "2026-12-01", reason: "" })).toEqual({
+      reason: f.reasonTooShort,
+    });
+    expect(check({ difference: -1_001 })).toEqual({
+      difference: "Düşülen tutar kalan borcu (10,00) aşamaz.",
+    });
+    expect(check({ difference: 0.5 }).difference).toBeDefined();
+    // All of it taken off: the plan closes without a new line.
+    expect(check({ difference: -1_000 })).toEqual({});
+    expect(check({ difference: -1_000, lines: [] })).toEqual({});
+    for (const more of [
+      { count: 1 },
+      { lines: [{ dueDate: "2026-12-01", amount: 1 }] },
+    ])
+      expect(check({ difference: -1_000, ...more })).toEqual({
+        lines: "Peşinatla satırların toplamı plan tutarına eşit olmalı (0,00).",
+      });
+  });
+
+  test("a recurring task and an attendance line", () => {
+    const task = { kind: "invoice", name: "Kira", rule };
+    expect(validateRecurringTaskInput(task, T)).toEqual({});
+    expect(
+      validateRecurringTaskInput({ ...task, amount: null, currency: "USD" }, T)
+    ).toEqual({});
+    expect(
+      validateRecurringTaskInput(
+        { name: "Kira", rule, amount: 0, currency: "usd" } as never,
+        T
+      )
+    ).toEqual({
+      kind: f.required,
+      amount: f.positiveAmount,
+      currency: f.invalidChoice,
+    });
+    const line = {
+      accountId: ID,
+      kind: "refund",
+      sourceType: "membership.enrolment",
+      sourceId: ID,
+      period: "2026-02",
+      units: 28,
+      unitAmount: 100,
+      date: "2026-03-01",
+    };
+    const check = (more: object) =>
+      validateAttendanceLineInput({ ...line, ...more } as never, T);
+    expect(check({})).toEqual({});
+    expect(check({ units: 29 })).toEqual({
+      units: "Dönemdeki gün sayısını (28) aşamaz.",
+    });
+    expect(check({ units: -1 })).toEqual({
+      units: "0 ile 28 arasında bir gün sayısı girin.",
+    });
+    expect(check({ units: 1.5 }).units).toBeDefined();
+    expect(
+      check({ kind: undefined, sourceType: undefined, period: "2026" })
+    ).toEqual({
+      kind: f.invalidChoice,
+      sourceType: f.required,
+      period: f.invalidPeriod,
+    });
+    expect(check({ period: 202602 })).toEqual({ period: f.invalidPeriod });
   });
 });

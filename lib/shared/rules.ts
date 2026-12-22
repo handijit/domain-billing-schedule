@@ -1,12 +1,22 @@
-import { addDays, daysBetween } from "@handijitcom/date";
+import {
+  addDays,
+  daysBetween,
+  getIsoWeekday,
+  startOfMonth,
+} from "@handijitcom/date";
 import { allocate, asKurus, mulDiv } from "@handijitcom/decimal";
 import type { Kurus } from "@handijitcom/decimal";
-import { nextOccurrence, occurrencesBetween } from "@handijitcom/recurrence";
+import {
+  nextOccurrence,
+  occurrencesBetween,
+  ruleToJson,
+} from "@handijitcom/recurrence";
 import type { CalendarRule, Occurrence } from "@handijitcom/recurrence";
 import { HOLIDAY_COVERAGE, rollToBusinessDay } from "@handijitcom/tr-codes";
 
 import type { PlanLine } from "../types/api";
 import type { BusinessDayRule, PlanMethod } from "../types/model";
+import type { DatedPayment } from "./late";
 
 // The module's arithmetic, pure: proration by days, the periods of a schedule and the lines of
 // a payment plan. Money goes through `@handijitcom/decimal` (rounded once, half away from zero;
@@ -73,6 +83,40 @@ const inHolidayCalendar = (date: string): boolean =>
 const rollDue = (date: string, rule: BusinessDayRule): string =>
   rule === "none" ? date : rollToBusinessDay(date, rule);
 
+/** A rule without its end, which moves no occurrence. */
+const openRule = (rule: CalendarRule): CalendarRule =>
+  Object.fromEntries(
+    Object.entries(rule).filter(([field]) => field !== "end")
+  ) as CalendarRule;
+
+/** Whether two rules fall on the same days, their ends aside. */
+const sameOccurrences = (a: CalendarRule, b: CalendarRule): boolean =>
+  ruleToJson(openRule(a)) === ruleToJson(openRule(b));
+
+/**
+ * The first day a changed rule may fall on after `lastPlanned`, an occurrence of the rule it
+ * replaces: the start of the year, month or week (or the day) of the old rule's next occurrence.
+ * A rent moved from the 1st to the 5th after December's was carried out resumes in January, so
+ * one period is never carried out twice, and one moved from the 5th to the 1st misses none.
+ */
+const resumeDay = (rule: CalendarRule, lastPlanned: string): string => {
+  // A rule without its end always has a next occurrence.
+  const { planned: next } = nextOccurrence(
+    openRule(rule),
+    addDays(lastPlanned, 1)
+  ) as Occurrence;
+  switch (rule.frequency) {
+    case "yearly":
+      return `${next.slice(0, 4)}-01-01`;
+    case "monthly":
+      return startOfMonth(next);
+    case "weekly":
+      return addDays(next, 1 - getIsoWeekday(next));
+    default:
+      return next;
+  }
+};
+
 /** One period of a schedule's rule. */
 type Period = {
   /** The occurrence's stable key: a period's identity for the unique key. */
@@ -93,9 +137,7 @@ const periodsBetween = (
   from: string,
   to: string
 ): Period[] => {
-  const open = Object.fromEntries(
-    Object.entries(rule).filter(([field]) => field !== "end")
-  ) as CalendarRule;
+  const open = openRule(rule);
   return occurrencesBetween(rule, from, to, { limit: 100_000 }).map(
     (occurrence: Occurrence) => {
       // The open rule never ends and repeats (daily to yearly), so it always has a next start.
@@ -190,6 +232,56 @@ const planLines = (input: PlanLinesInput): PlanLine[] => {
   return lines;
 };
 
+/** A plan line as `spreadPayments` reads it. */
+type PayableLine = {
+  id: string;
+  seq: number;
+  /** The day it is expected on. */
+  dueDate: string;
+  amount: number;
+  /** What was already paid of it when the plan changed or a line was postponed. */
+  settled: number;
+};
+
+/**
+ * Shares the payments of a debt over the lines of the plan it is paid by: the parts already
+ * settled first, then the earliest due line first. Answers each line's payments with their days.
+ */
+const spreadPayments = (
+  lines: readonly PayableLine[],
+  payments: readonly DatedPayment[]
+): Map<string, DatedPayment[]> => {
+  const spread = new Map<string, DatedPayment[]>(
+    lines.map((line) => [line.id, []])
+  );
+  const ordered = lines.toSorted(
+    (a, b) => a.dueDate.localeCompare(b.dueDate) || a.seq - b.seq
+  );
+  const parts = [
+    ...ordered.map((line) => ({ id: line.id, left: line.settled })),
+    ...ordered.map((line) => ({
+      id: line.id,
+      left: line.amount - line.settled,
+    })),
+  ];
+  for (const payment of payments.toSorted((a, b) =>
+    a.date.localeCompare(b.date)
+  )) {
+    let rest = payment.amount;
+    for (const part of parts) {
+      const take = Math.min(part.left, rest);
+      if (take <= 0) continue;
+      part.left -= take;
+      rest -= take;
+      (spread.get(part.id) as DatedPayment[]).push({
+        date: payment.date,
+        amount: take,
+      });
+    }
+  }
+  return spread;
+};
+
 export {
   coveredDays,
   daysIn,
@@ -201,6 +293,9 @@ export {
   periodsBetween,
   planLines,
   prorate,
+  resumeDay,
   rollDue,
+  sameOccurrences,
+  spreadPayments,
 };
-export type { Period, PlanLinesInput };
+export type { PayableLine, Period, PlanLinesInput };

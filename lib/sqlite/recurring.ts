@@ -18,12 +18,16 @@ import { occurrencesBetween, ruleToJson } from "@handijitcom/recurrence";
 import type { Occurrence } from "@handijitcom/recurrence";
 import { sortKeyTr } from "@handijitcom/tr";
 
+import { filtersOf } from "./context";
 import type { Context } from "./context";
+import { resumeOnOf } from "./resume";
 import { toRecurring } from "./rows";
 
 // Recurring charges: each occurrence of the rule from the day after the latest one charged up
 // to the run's day is charged once, under the key `recurring:<id>:<occurrence key>`. An
-// occurrence charged and later reversed stays charged: a run never charges it again.
+// occurrence charged and later reversed stays charged: a run never charges it again. A rule
+// changed after a charge goes on from its next period (`resume_on`), so no period is charged
+// twice.
 
 type RecurringPart = Pick<
   BillingScheduleApi,
@@ -37,20 +41,27 @@ type RecurringPart = Pick<
 const createRecurring = (ctx: Context): RecurringPart => {
   const { stores, texts } = ctx;
 
-  /**
-   * The first day a run looks from: the day after the latest occurrence charged (its key ends
-   * with the occurrence's planned day), else the rule's start.
-   */
-  const cursorOf = (row: Row): string => {
+  /** The latest occurrence charged (its key ends with its planned day), or null. */
+  const lastPlannedOf = (row: Row): string | null => {
     const last = ctx.get<{ key: string | null }>(
       `SELECT max(accrual_key) AS key FROM billingschedule_accrual
         WHERE recurring_id = ? AND reversal_of IS NULL`,
       row.id as string
     )?.key;
-    const recurring = toRecurring(row, null);
     return last === null || last === undefined
-      ? recurring.rule.start
-      : addDays(last.slice(last.lastIndexOf(":") + 1), 1);
+      ? null
+      : last.slice(last.lastIndexOf(":") + 1);
+  };
+
+  /**
+   * The first day a run looks from: the day after the latest occurrence charged, else the rule's
+   * start; never before the day the charge resumes on.
+   */
+  const cursorOf = (row: Row): string => {
+    const last = lastPlannedOf(row);
+    const { rule, resumeOn } = toRecurring(row, null);
+    const from = last === null ? rule.start : addDays(last, 1);
+    return resumeOn !== null && resumeOn > from ? resumeOn : from;
   };
 
   /** A rule's occurrences, a rule that cannot give them refused as the form's error. */
@@ -79,16 +90,10 @@ const createRecurring = (ctx: Context): RecurringPart => {
     withNextOn(ctx.found(stores.recurring.get(id), "recurring"));
 
   const listRecurring = (query: RecurringQuery = {}): Recurring[] => {
-    const where: string[] = [];
-    const params: string[] = [];
-    for (const [column, value] of [
+    const { where, params } = filtersOf([
       ["account_id", query.accountId],
       ["status", query.status],
-    ] as const) {
-      if (value === undefined) continue;
-      where.push(`${column} = ?`);
-      params.push(value);
-    }
+    ]);
     return stores.recurring
       .list({
         ...(where.length === 0 ? {} : { where: where.join(" AND "), params }),
@@ -100,8 +105,10 @@ const createRecurring = (ctx: Context): RecurringPart => {
   const saveRecurring = (input: RecurringInput): Recurring =>
     ctx.tx(() => {
       ctx.invalid(validateRecurringInput(input, texts));
-      if (input.id !== undefined)
-        ctx.found(stores.recurring.get(input.id), "recurring");
+      const current =
+        input.id === undefined
+          ? null
+          : ctx.found(stores.recurring.get(input.id), "recurring");
       const account = ctx.account(input.accountId);
       const name = input.name.trim();
       const values = {
@@ -113,6 +120,11 @@ const createRecurring = (ctx: Context): RecurringPart => {
         currency: account.currency,
         status: input.status ?? "active",
         note: input.note ?? null,
+        resume_on: resumeOnOf(
+          input,
+          current === null ? null : toRecurring(current, null),
+          current === null ? null : lastPlannedOf(current)
+        ),
       };
       const row =
         input.id === undefined

@@ -21,6 +21,7 @@ import type {
 import { ruleToJson } from "@handijitcom/recurrence";
 import type { CalendarRule } from "@handijitcom/recurrence";
 
+import { filtersOf } from "./context";
 import type { Context } from "./context";
 import { toSchedule } from "./rows";
 
@@ -135,6 +136,7 @@ const createSchedules = (ctx: Context): SchedulesPart => {
               scheduleId: schedule.id,
               sourceType: schedule.sourceType,
               sourceId: schedule.sourceId,
+              revenueItemId: schedule.revenueItemId,
               period: line.period,
               periodStart: line.periodStart,
               periodEnd: line.periodEnd,
@@ -184,10 +186,12 @@ const createSchedules = (ctx: Context): SchedulesPart => {
         ctx.fail("invalid", {}, { accountId: texts.fields.invalidChoice });
       if (current !== null) assertPeriodsKept(current, input.rule);
       const account = ctx.account(input.accountId);
+      const revenueItem = ctx.revenueItem(input.revenueItemId);
       const values = {
         account_id: account.id,
         source_type: input.sourceType ?? null,
         source_id: input.sourceId ?? null,
+        revenue_item_id: revenueItem?.id ?? null,
         amount: input.amount,
         currency: account.currency,
         rule: ruleToJson(input.rule),
@@ -207,18 +211,12 @@ const createSchedules = (ctx: Context): SchedulesPart => {
     });
 
   const listSchedules = (query: ScheduleQuery = {}): Schedule[] => {
-    const where: string[] = [];
-    const params: string[] = [];
-    for (const [column, value] of [
+    const { where, params } = filtersOf([
       ["account_id", query.accountId],
       ["source_type", query.sourceType],
       ["source_id", query.sourceId],
       ["status", query.status],
-    ] as const) {
-      if (value === undefined) continue;
-      where.push(`${column} = ?`);
-      params.push(value);
-    }
+    ]);
     return stores.schedule
       .list({
         ...(where.length === 0 ? {} : { where: where.join(" AND "), params }),

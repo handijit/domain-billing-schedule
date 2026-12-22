@@ -15,11 +15,12 @@ import type { BillingScheduleTexts } from "./texts";
  *   a foreign account, or a due date the holiday calendar does not reach.
  * - `NOT_FOUND`: the record (a schedule, a plan, an accrual line, a recurring charge, the party
  *   account) does not exist (any more).
- * - `CONFLICT`: the unique key holds a line of another account, amount or side.
+ * - `CONFLICT`: the unique key holds a line of another account, amount or side; the account (or
+ *   the company) has a late rule already.
  * - `WRONG_STATUS`: the record's state does not take the operation: a plan cancelled, a line
- *   reversed already, a reversal line.
+ *   reversed already, a reversal line, a plan change that is not the latest or is undone.
  * - `BLOCKED`: something stands in the way: a schedule whose periods are charged keeps its rule,
- *   a plan with a paid line is not cancelled whole.
+ *   a plan with a paid line is not cancelled whole, a paid debt is not postponed.
  *
  * `details.reason` names the refusal (`BillingScheduleRefusal`). A stale `version` is data's
  * `VERSION_CONFLICT`.
@@ -40,6 +41,23 @@ const BILLING_SCHEDULE_REFUSAL_CODES = Object.freeze({
   notReversible: "WRONG_STATUS",
   scheduleCharged: "BLOCKED",
   planPaid: "BLOCKED",
+  itemInUse: "BLOCKED",
+  ruleInUse: "BLOCKED",
+  ruleExists: "CONFLICT",
+  ruleCharged: "BLOCKED",
+  alreadyPaid: "BLOCKED",
+  nothingToPostpone: "BLOCKED",
+  nothingToChange: "BLOCKED",
+  planWouldBeEmpty: "BLOCKED",
+  notLatestChange: "WRONG_STATUS",
+  changeUndone: "WRONG_STATUS",
+  changePaid: "BLOCKED",
+  planMoved: "WRONG_STATUS",
+  chargePaid: "BLOCKED",
+  noLateRule: "BLOCKED",
+  notEarly: "BLOCKED",
+  nothingToDiscount: "BLOCKED",
+  refundAboveCharge: "BLOCKED",
 } as const satisfies Record<
   keyof BillingScheduleTexts["errors"],
   BillingScheduleErrorCode

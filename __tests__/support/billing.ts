@@ -13,7 +13,10 @@ import { expect } from "vitest";
 
 import { BILLING_SCHEDULE_MOVEMENT_KINDS } from "../../lib/index";
 import type { BillingScheduleRefusal } from "../../lib/index";
-import type { BillingScheduleServiceOptions } from "../../lib/sqlite";
+import type {
+  BillingScheduleService,
+  BillingScheduleServiceOptions,
+} from "../../lib/sqlite";
 import {
   createBillingScheduleService,
   migrateBillingScheduleSchema,
@@ -48,10 +51,14 @@ const setup = (
     now: () => (now += 1),
     actor: () => "ayse",
   });
+  const moves: Record<string, number>[] = [];
   const party = createPartyStore(data, {
     kinds: BILLING_SCHEDULE_MOVEMENT_KINDS,
+    onAccountMerge: (from, to) => {
+      moves.push(service.movePartyAccount(from, to));
+    },
   });
-  const service = createBillingScheduleService(data, {
+  const service: BillingScheduleService = createBillingScheduleService(data, {
     ledger: () => party.ledger,
     timeZone: "Europe/Istanbul",
     ...options,
@@ -86,11 +93,14 @@ const setup = (
     data,
     service,
     party,
+    aliContact,
     ali,
     supplier,
     usd,
     balanceOf,
     collect,
+    /** What `movePartyAccount` answered for each account merge. */
+    moves,
   };
 };
 

@@ -1,4 +1,4 @@
-// The data process's entry: the module's tables (one schema step) and the service over the
+// The data process's entry: the module's tables (its schema steps) and the service over the
 // host's data context. It loads where `node:sqlite` runs and reaches the pure entry by the
 // package's published name.
 export {
@@ -12,5 +12,11 @@ export {
 export type { MigrateBillingScheduleOptions } from "./sqlite/schema";
 export { createBillingScheduleService } from "./sqlite/service";
 export type { BillingScheduleService } from "./sqlite/service";
-export type { BillingScheduleServiceOptions } from "./sqlite/context";
+export type {
+  BillingLedger,
+  BillingScheduleServiceOptions,
+  RecurringTaskCall,
+  RecurringTaskHandler,
+} from "./sqlite/context";
+export type { MovePartyAccount } from "./sqlite/account-merge";
 export { BILLING_SCHEDULE_TABLES } from "./sqlite/tables";

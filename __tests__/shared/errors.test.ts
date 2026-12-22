@@ -87,7 +87,10 @@ describe("the bridge", () => {
     const { service, ali } = setup();
     expect(BILLING_SCHEDULE_WRITE_METHODS[0]).toBe("saveSchedule");
     expect([...BILLING_SCHEDULE_API_METHODS].sort()).toEqual(
-      Object.keys(service).sort()
+      // An account merge is the host's, in the data process: no screen reaches it.
+      Object.keys(service)
+        .filter((name) => name !== "movePartyAccount")
+        .sort()
     );
     const dispatcher = createBillingScheduleDispatcher(service);
     const client = createBillingScheduleClient((method, args) =>

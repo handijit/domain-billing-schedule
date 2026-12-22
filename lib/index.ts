@@ -15,12 +15,15 @@ export {
 export {
   ACCRUAL_SOURCE_TYPE,
   ACCRUE_MODES,
+  ATTENDANCE_KINDS,
   BILLING_SCHEDULE_MOVEMENT_KINDS,
   BILLING_SCHEDULE_RECORD_TYPES,
   BUSINESS_DAY_RULES,
   DIRECTIONS,
+  LATE_BASES,
   MAX_DAYS,
   MAX_INSTALLMENTS,
+  MAX_RATE_PCT,
   PLAN_KINDS,
   PLAN_METHODS,
   PRORATIONS,
@@ -42,6 +45,13 @@ export type {
   FieldErrors,
 } from "./shared/errors";
 export {
+  earlyDiscount,
+  lastEarlyDay,
+  lateCharge,
+  paidEarlyDiscount,
+} from "./shared/late";
+export type { DatedPayment, LateCharge, LateChargeInput } from "./shared/late";
+export {
   coveredDays,
   daysIn,
   inHolidayCalendar,
@@ -52,9 +62,12 @@ export {
   periodsBetween,
   planLines,
   prorate,
+  resumeDay,
   rollDue,
+  sameOccurrences,
+  spreadPayments,
 } from "./shared/rules";
-export type { Period, PlanLinesInput } from "./shared/rules";
+export type { PayableLine, Period, PlanLinesInput } from "./shared/rules";
 export {
   BILLING_SCHEDULE_TEXTS,
   fillText,
@@ -66,9 +79,16 @@ export type {
 } from "./shared/texts";
 export {
   validateAccrualInput,
+  validateAttendanceLineInput,
   validateCancelPeriodInput,
+  validateLateRuleInput,
+  validatePlanChangeInput,
   validatePlanInput,
+  validatePostponeInput,
+  validatePostponePlanInput,
   validateRecurringInput,
+  validateRecurringTaskInput,
+  validateRevenueItemInput,
   validateScheduleInput,
 } from "./shared/validation";
 export type * from "./types/api";

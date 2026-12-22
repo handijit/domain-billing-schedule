@@ -1,7 +1,9 @@
 import type {
   AccrueMode,
+  AttendanceKind,
   BusinessDayRule,
   Direction,
+  LateBasis,
   PlanKind,
   PlanMethod,
   Proration,
@@ -48,6 +50,22 @@ const RUN_STATUSES: readonly RunStatus[] = Object.freeze([
   "ended",
 ]);
 
+/** How late interest is counted. */
+const LATE_BASES: readonly LateBasis[] = Object.freeze([
+  "monthly30",
+  "annual365",
+  "annual360",
+]);
+
+/** The attendance lines: a credit for days not attended, a charge for days attended. */
+const ATTENDANCE_KINDS: readonly AttendanceKind[] = Object.freeze([
+  "refund",
+  "charge",
+]);
+
+/** The highest late rate, `Pct2`: 1 000 %. */
+const MAX_RATE_PCT = 100_000;
+
 /**
  * The party ledger movement kinds this module posts with, besides `@handijitcom/domain-party`'s
  * own: the host passes them to `createPartyStore({ kinds })`. A schedule's, a recurring charge's
@@ -71,6 +89,13 @@ const BILLING_SCHEDULE_RECORD_TYPES = Object.freeze({
   installment: "billingschedule.installment",
   accrual: ACCRUAL_SOURCE_TYPE,
   recurring: "billingschedule.recurring",
+  revenueItem: "billingschedule.revenue_item",
+  lateRule: "billingschedule.late_rule",
+  charge: "billingschedule.charge",
+  postponement: "billingschedule.due_override",
+  planChange: "billingschedule.plan_change",
+  recurringTask: "billingschedule.recurring_task",
+  recurringRun: "billingschedule.recurring_run",
 } as const);
 
 /** The longest plan, in lines: fifty years of monthly instalments. */
@@ -82,12 +107,15 @@ const MAX_DAYS = 3650;
 export {
   ACCRUAL_SOURCE_TYPE,
   ACCRUE_MODES,
+  ATTENDANCE_KINDS,
   BILLING_SCHEDULE_MOVEMENT_KINDS,
   BILLING_SCHEDULE_RECORD_TYPES,
   BUSINESS_DAY_RULES,
   DIRECTIONS,
+  LATE_BASES,
   MAX_DAYS,
   MAX_INSTALLMENTS,
+  MAX_RATE_PCT,
   PLAN_KINDS,
   PLAN_METHODS,
   PRORATIONS,

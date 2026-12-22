@@ -1,4 +1,4 @@
-import { newId } from "@handijitcom/data";
+import { isCalendarDate, newId } from "@handijitcom/data";
 import type { Row } from "@handijitcom/data";
 import { createStore, readCompany } from "@handijitcom/data/sqlite";
 import type {
@@ -12,6 +12,7 @@ import { asKurus, BASE_CURRENCY, BASE_RATE } from "@handijitcom/decimal";
 import type { Kurus, Rate6 } from "@handijitcom/decimal";
 import {
   ACCRUAL_SOURCE_TYPE,
+  BILLING_SCHEDULE_RECORD_TYPES,
   billingScheduleError,
   fillText,
   hasErrors,
@@ -23,28 +24,73 @@ import type {
   Accrual,
   AccrualId,
   AccrualKind,
+  AccrualPurpose,
   AccrualSide,
   BillingScheduleEvent,
   BillingScheduleRefusal,
   BillingScheduleTextOverrides,
   BillingScheduleTexts,
   BusinessDayRule,
+  DatedPayment,
   FieldErrors,
   InstallmentId,
+  Plan,
   PlanId,
   RateOptions,
   RecurringId,
+  RecurringTask,
+  RevenueItem,
+  RevenueItemId,
   ScheduleId,
 } from "@handijitcom/domain-billing-schedule";
 import type {
   Account,
   AccountId,
+  Allocation,
   LedgerService,
+  Movement,
   MovementId,
+  MovementQuery,
 } from "@handijitcom/domain-party";
 
-import { toAccrual } from "./rows";
+import { toAccrual, toRevenueItem } from "./rows";
 import { BILLING_SCHEDULE_TABLES } from "./tables";
+
+/**
+ * The party ledger as this module uses it: the service face every module calls, and three of the
+ * party store's own reads and writes for what needs them. `createPartyStore`'s `ledger` has all.
+ */
+type BillingLedger = LedgerService & {
+  /** What a debt was matched with: late interest, plan changes and discounts need it. */
+  allocations?: (movementId: MovementId) => readonly Allocation[];
+  /** An account's movements: late interest and discounts of its whole ledger need it. */
+  movements?: (query: MovementQuery) => {
+    rows: readonly Movement[];
+    total: number;
+  };
+  /** The payment day of an open debt: a postponement sets it too when it is there. */
+  setDue?: (input: { movementId: MovementId; dueOn: string | null }) => unknown;
+};
+
+/** What a recurring task's handler is given. */
+type RecurringTaskCall = {
+  task: RecurringTask;
+  occurrence: {
+    /** The occurrence's stable key: its planned day. */
+    key: string;
+    planned: string;
+    /** The day it falls on (moved off a holiday by the rule). */
+    date: string;
+  };
+};
+
+/**
+ * The host's work for one kind of recurring task, inside the run's transaction: makes the record
+ * and answers its type and id (or null when there is none to name). A throw undoes the run.
+ */
+type RecurringTaskHandler = (
+  call: RecurringTaskCall
+) => { type: string; id: string } | null;
 
 /** Options of `createBillingScheduleService`. */
 type BillingScheduleServiceOptions = {
@@ -52,14 +98,24 @@ type BillingScheduleServiceOptions = {
    * The party ledger's service face (`@handijitcom/domain-party`'s `LedgerService`, data contract
    * §7.2), or a function that gives it (required). Every accrual line is posted through it in the
    * same transaction, and what a line leaves open is read from it. The party store must know
-   * `BILLING_SCHEDULE_MOVEMENT_KINDS` (`createPartyStore({ kinds })`).
+   * `BILLING_SCHEDULE_MOVEMENT_KINDS` (`createPartyStore({ kinds })`). Late interest, discounts
+   * and plan changes also need the store's `allocations` and `movements`: pass its `ledger`.
    */
-  ledger: LedgerService | (() => LedgerService);
+  ledger: BillingLedger | (() => BillingLedger);
   /**
    * The company's IANA time zone, where "today" is taken (`listOverdue`); default the file's
    * company record (`data_company.time_zone`), else `Europe/Istanbul`.
    */
   timeZone?: string;
+  /**
+   * The ledger movements of the whole debt a plan that posts nothing (`accrue: "none"`) lays out:
+   * its sale's or invoice's (the down payment in it), and a later financing charge's. What is paid of its lines is worked
+   * out from what these leave open. A plan's standing or change without it is a `TypeError`;
+   * late interest leaves such plans out.
+   */
+  planDebts?: (plan: Plan) => readonly MovementId[];
+  /** What the host does on a recurring task's occurrence, by the task's kind. */
+  recurringHandlers?: Readonly<Record<string, RecurringTaskHandler>>;
   /** The program's words over `BILLING_SCHEDULE_TEXTS`. */
   texts?: BillingScheduleTextOverrides;
   /**
@@ -81,6 +137,8 @@ type NewAccrual = {
   planId?: PlanId | null;
   installmentId?: InstallmentId | null;
   recurringId?: RecurringId | null;
+  revenueItemId?: RevenueItemId | null;
+  purpose?: AccrualPurpose | null;
   sourceType?: string | null;
   sourceId?: string | null;
   period?: string | null;
@@ -90,6 +148,8 @@ type NewAccrual = {
   periodDays?: number | null;
   date: string;
   dueDate: string;
+  /** The day the ledger expects it on, when it was postponed. Default `dueDate`. */
+  effectiveDueDate?: string;
   amount: Kurus;
   /** Shown on the party statement (a period, a plan's name). */
   reference: string;
@@ -107,8 +167,10 @@ type BillingScheduleStores = Readonly<
 /** What the parts of the service share. */
 type Context = {
   data: DataContext;
+  options: BillingScheduleServiceOptions;
   get: <T>(sql: string, ...params: SqlValue[]) => T | undefined;
   all: <T>(sql: string, ...params: SqlValue[]) => T[];
+  run: (sql: string, ...params: SqlValue[]) => void;
   stores: BillingScheduleStores;
   texts: BillingScheduleTexts;
   /** Tells the host (`onEvent`). */
@@ -123,12 +185,24 @@ type Context = {
   ) => never;
   /** Refuses with `INVALID` when a check found anything. */
   invalid: (fields: FieldErrors) => void;
+  /** Refuses the days given (`undefined` is not) that are no date, field by field. */
+  checkDays: (days: Readonly<Record<string, string | undefined>>) => void;
   /** A live row, or `notFound` naming `record` (one of `BILLING_SCHEDULE_TEXTS.records`). */
   found: <T>(
     row: T | undefined,
     record: keyof BillingScheduleTexts["records"]
   ) => T;
-  ledger: () => LedgerService;
+  ledger: () => BillingLedger;
+  /** A movement's live allocations, each with its day. */
+  allocations: (id: MovementId) => readonly Allocation[];
+  /** The same as payments of the debt. */
+  payments: (id: MovementId) => DatedPayment[];
+  /** A live revenue item, or `notFound`; null stays null. */
+  revenueItem: (id: RevenueItemId | null | undefined) => RevenueItem | null;
+  /** The postponement in force of a record, or undefined. */
+  postponementOf: (type: string, id: string) => Row | undefined;
+  /** The day a record is expected on by its postponement, or null. */
+  postponedTo: (type: string, id: string) => string | null;
   /** A party account, or `accountNotFound`. */
   account: (id: AccountId) => Account;
   /** The rate to post an account's line with: 1 for TRY, else the one given or `rateRequired`. */
@@ -144,6 +218,23 @@ type Context = {
   reverse: (row: Row, reason: string) => Accrual;
   /** A line's reversal reason: the one given, else "İptal: <reference>". */
   reasonFor: (row: Row, reason: string | null | undefined) => string;
+};
+
+/** A day as a sentence shows it: `GG.AA.YYYY`. */
+const dayTr = (date: string): string => date.split("-").toReversed().join(".");
+
+/** The `WHERE` of a list by the columns given; one left out (`undefined`) is not filtered on. */
+const filtersOf = (
+  pairs: readonly (readonly [string, SqlValue | undefined])[]
+): { where: string[]; params: SqlValue[] } => {
+  const where: string[] = [];
+  const params: SqlValue[] = [];
+  for (const [column, value] of pairs) {
+    if (value === undefined) continue;
+    where.push(column.includes("?") ? column : `${column} = ?`);
+    params.push(value);
+  }
+  return { where, params };
 };
 
 const ACCRUAL_SELECT = "SELECT * FROM billingschedule_accrual";
@@ -200,10 +291,26 @@ const createContext = (
   const fail: Context["fail"] = (reason, values = {}, fields = {}) => {
     throw billingScheduleError(texts, reason, values, fields);
   };
-  const ledger = (): LedgerService =>
+  const ledger = (): BillingLedger =>
     typeof options.ledger === "function" ? options.ledger() : options.ledger;
   const found: Context["found"] = (row, record) =>
     row ?? fail("notFound", { record: texts.records[record] });
+
+  const postponementOf: Context["postponementOf"] = (type, id) =>
+    get<Row>(
+      "SELECT * FROM billingschedule_due_override WHERE source_key = ? AND deleted_at IS NULL",
+      `${type}:${id}`
+    );
+  const postponedTo: Context["postponedTo"] = (type, id) =>
+    (postponementOf(type, id)?.effective_date as string | undefined) ?? null;
+  /** A plan line's accrual is postponed by its line, any other by itself. */
+  const accrualPostponedTo = (row: Row): string | null =>
+    row.installment_id === null
+      ? postponedTo(ACCRUAL_SOURCE_TYPE, row.id as string)
+      : postponedTo(
+          BILLING_SCHEDULE_RECORD_TYPES.installment,
+          row.installment_id as string
+        );
 
   const accrual = (row: Row): Accrual => {
     const live = row.reversed_by === null && row.reversal_of === null;
@@ -212,14 +319,28 @@ const createContext = (
       : null;
     return toAccrual(
       row,
-      movement === null ? null : asKurus(movement.openAmount)
+      movement === null ? null : asKurus(movement.openAmount),
+      accrualPostponedTo(row)
     );
+  };
+
+  const allocations: Context["allocations"] = (id) => {
+    const face = ledger();
+    if (face.allocations === undefined)
+      throw new TypeError(
+        "createBillingScheduleService: pass createPartyStore's ledger; its allocations are needed here"
+      );
+    return face.allocations(id);
   };
 
   const context: Context = {
     data,
+    options,
     get,
     all,
+    run: (sql, ...params) => {
+      prepare(sql).run(...params);
+    },
     stores,
     texts,
     emit,
@@ -229,8 +350,26 @@ const createContext = (
     invalid: (fields) => {
       if (hasErrors(fields)) fail("invalid", {}, fields);
     },
+    checkDays: (days) => {
+      context.invalid(
+        Object.fromEntries(
+          Object.entries(days)
+            .filter(([, day]) => day !== undefined && !isCalendarDate(day))
+            .map(([field]) => [field, texts.fields.invalidDate])
+        )
+      );
+    },
     found,
     ledger,
+    allocations,
+    payments: (id) =>
+      allocations(id).map(({ date, amount }) => ({ date, amount })),
+    revenueItem: (id) =>
+      id === undefined || id === null
+        ? null
+        : toRevenueItem(found(stores.revenueItem.get(id), "revenueItem")),
+    postponementOf,
+    postponedTo,
     account: (id) => ledger().account(id) ?? fail("accountNotFound"),
     rateOf: (currency, { rate, rates }) => {
       if (currency === BASE_CURRENCY) return BASE_RATE;
@@ -238,7 +377,7 @@ const createContext = (
     },
     roll: (date, rule) =>
       rule !== "none" && !inHolidayCalendar(date)
-        ? fail("outsideHolidayCalendar", { date })
+        ? fail("outsideHolidayCalendar", { date: dayTr(date) })
         : rollDue(date, rule),
     insertAccrual: (line, rates) => {
       const account = context.account(line.accountId);
@@ -248,7 +387,7 @@ const createContext = (
       const movement = ledger().post({
         accountId: line.accountId,
         date: line.date,
-        dueDate: line.dueDate,
+        dueDate: line.effectiveDueDate ?? line.dueDate,
         kind: line.movementKind,
         side: line.side,
         amount: line.amount,
@@ -268,6 +407,8 @@ const createContext = (
         plan_id: line.planId ?? null,
         installment_id: line.installmentId ?? null,
         recurring_id: line.recurringId ?? null,
+        revenue_item_id: line.revenueItemId ?? null,
+        purpose: line.purpose ?? null,
         source_type: line.sourceType ?? null,
         source_id: line.sourceId ?? null,
         period: line.period ?? null,
@@ -289,7 +430,11 @@ const createContext = (
         reversed_by: null,
         created_by: data.actor(),
       });
-      const posted = toAccrual(row, movement.openAmount);
+      const posted = toAccrual(
+        row,
+        movement.openAmount,
+        line.effectiveDueDate ?? null
+      );
       emit({ type: "accrual.posted", accrual: posted });
       return posted;
     },
@@ -322,7 +467,17 @@ const createContext = (
         created_by: data.actor(),
       });
       stores.accrual.link(row.id as string, "reversed_by", id);
-      const written = toAccrual(reversal, null);
+      // A line that is gone has no day to be expected on.
+      const postponement = postponementOf(
+        ACCRUAL_SOURCE_TYPE,
+        row.id as string
+      );
+      if (postponement !== undefined)
+        stores.postponement.remove(
+          postponement.id as string,
+          postponement.version as number
+        );
+      const written = toAccrual(reversal, null, null);
       emit({
         type: "accrual.reversed",
         accrual: row.id as AccrualId,
@@ -339,5 +494,13 @@ const createContext = (
   return context;
 };
 
-export { createContext };
-export type { BillingScheduleServiceOptions, Context, NewAccrual, PostRates };
+export { createContext, dayTr, filtersOf };
+export type {
+  BillingLedger,
+  BillingScheduleServiceOptions,
+  Context,
+  NewAccrual,
+  PostRates,
+  RecurringTaskCall,
+  RecurringTaskHandler,
+};
