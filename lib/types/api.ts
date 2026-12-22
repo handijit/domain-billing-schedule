@@ -692,11 +692,13 @@ type BillingScheduleApi = {
   /**
    * Cancels a plan nothing was paid of: its posted lines are reversed, its waiting lines
    * cancelled. A plan with a paid line is refused (`planPaid`); its lines are reversed one by one.
+   * `date` is the day the lines are taken back on; default each line's own.
    */
   cancelPlan: (
     id: PlanId,
     version: number,
-    reason?: string | null
+    reason?: string | null,
+    date?: string
   ) => CancelPlanResult;
   accrue: (input: AccrualInput) => Accrual;
   reverseAccrual: (id: AccrualId, reason?: string | null) => Accrual;
@@ -722,7 +724,8 @@ type BillingScheduleApi = {
   undoPostponement: (id: PostponementId, version: number) => void;
   /**
    * Lays the unpaid part of a plan out anew: a paid line stays as it is, a part-paid one stays
-   * by what was paid, the rest goes to the new lines.
+   * by what was paid, the rest goes to the new lines. Everything is written on the change's day:
+   * what the account owed on the days before stays as it was.
    */
   changePlan: (
     input: PlanChangeInput & RateOptions & { version: number; reason: string }

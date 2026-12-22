@@ -6,6 +6,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
+### Added
+
+- `cancelPlan(id, version, reason, date)`: the day a plan's lines are taken back on.
+
+### Fixed
+
+- A plan change (`changePlan`, `undoPlanChange`) is written on its own day. It took the posted lines
+  back on the day they were posted, so a plan whose month was locked could not be changed, and what
+  the account owed on a day before the change read differently after it.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

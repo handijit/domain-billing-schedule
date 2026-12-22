@@ -214,8 +214,11 @@ type Context = {
   accrualRow: (id: AccrualId) => Row;
   /** A live line posted under `key` (neither reversed nor a reversal), or undefined. */
   byKey: (key: string) => Row | undefined;
-  /** Reverses a line: a reversal row and the party ledger's reversal, in this transaction. */
-  reverse: (row: Row, reason: string) => Accrual;
+  /**
+   * Reverses a line: a reversal row and the party ledger's reversal, in this transaction. `date`:
+   * the day it is taken back on, never before the line's own; default the line's own.
+   */
+  reverse: (row: Row, reason: string, date?: string) => Accrual;
   /** A line's reversal reason: the one given, else "İptal: <reference>". */
   reasonFor: (row: Row, reason: string | null | undefined) => string;
 };
@@ -446,9 +449,12 @@ const createContext = (
         `${ACCRUAL_SELECT} WHERE accrual_key = ? AND reversal_of IS NULL AND reversed_by IS NULL`,
         key
       ),
-    reverse: (row, reason) => {
+    reverse: (row, reason, date) => {
+      const posted = row.date as string;
+      const day = date === undefined || date < posted ? posted : date;
       const movement = ledger().reverse(row.party_movement_id as MovementId, {
         reason,
+        date: day,
       });
       const id = newId() as AccrualId;
       const reversal = stores.accrual.insert({
@@ -457,6 +463,7 @@ const createContext = (
         ),
         id,
         kind: "reversal",
+        date: day,
         side: row.side === "debit" ? "credit" : "debit",
         accrual_key: null,
         amount_base: movement.amountBase,

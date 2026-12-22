@@ -120,9 +120,11 @@ const createPlans = (
   const cancelPlan = (
     id: PlanId,
     version: number,
-    reason: string | null = null
+    reason: string | null = null,
+    date?: string
   ): CancelPlanResult =>
     ctx.tx(() => {
+      ctx.checkDays({ date });
       const plan = planOf(id);
       parts.assertActive(plan);
       // An accrued line's accrual is live: a reversal by hand sets the line back to planned.
@@ -146,7 +148,7 @@ const createPlans = (
             postponement.version as number
           );
       }
-      const reversed = posted.map((row) => ctx.reverse(row, why));
+      const reversed = posted.map((row) => ctx.reverse(row, why, date));
       for (const line of installmentsOf(id))
         if (line.status !== "cancelled")
           stores.installment.update(line.id, line.version, {

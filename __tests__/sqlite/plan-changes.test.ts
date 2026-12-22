@@ -50,6 +50,36 @@ const world = (input: Partial<PlanInput> = {}) => {
 };
 
 describe("a plan change", () => {
+  test("what the account owed before the change's day stays as it was", () => {
+    const { party, collect, ali, change } = world();
+    collect(ali, tl(250), "2026-03-01");
+    const owed = (to: string) =>
+      party.ledger.statement({ accountId: ali, to }).closing;
+    const before = ["2026-01-31", "2026-02-28", "2026-03-14"].map(owed);
+    change({ difference: tl(50) });
+    expect(["2026-01-31", "2026-02-28", "2026-03-14"].map(owed)).toEqual(
+      before
+    );
+    expect(owed("2026-03-15")).toBe(tl(1_000));
+  });
+
+  test("a plan is cancelled on the day given", () => {
+    const { service, party, ali, plan } = world();
+    const { reversed } = service.cancelPlan(
+      plan.id,
+      plan.version,
+      "Vazgeçildi",
+      "2026-02-10"
+    );
+    expect(new Set(reversed.map(({ date }) => date))).toEqual(
+      new Set(["2026-02-10"])
+    );
+    expect(
+      party.ledger.statement({ accountId: ali, to: "2026-02-09" }).closing
+    ).toBe(tl(1_200));
+    expect(party.ledger.balance(ali).balance).toBe(0);
+  });
+
   test("paid lines stay, a part-paid one by its payment, the rest anew", () => {
     const { service, party, collect, ali, plan, lines, change, balanceOf } =
       world();

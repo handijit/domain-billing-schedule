@@ -258,8 +258,9 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
 - **Postponement:** the record keeps its due date; `effectiveDueDate` is the day it is expected on.
   Only to a later day, only while something is open; undone, the day before it is back.
 - **Plan change:** a paid line stays, a part-paid one stays by what was paid, the rest plus
-  `difference` goes to new lines. A posted line changes by a reversal and a new posting of the
-  same day, its payments matched again. The latest change is undone while its new lines are
+  `difference` goes to new lines. A posted line changes by a reversal and a new posting on the
+  change's day (never before the line's own), its payments matched again: the days before the change
+  stay as they were, a locked period among them. The latest change is undone while its new lines are
   unpaid. Post the document of a financing charge after the change, and take it back after the
   change is undone.
 - **A plan that posts nothing** (`none`) lays out a debt the host posted: `planDebts(plan)` names

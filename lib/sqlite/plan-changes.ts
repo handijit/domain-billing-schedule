@@ -31,8 +31,9 @@ import type { Standings } from "./standing";
 // Plan changes (plan değişikliği): what is unpaid of a plan laid out anew. A paid line stays as
 // it is, a part-paid one stays by what was paid, the rest goes to new lines; the plan before and
 // after is kept with the reason, and the latest change can be taken back while its new lines
-// are unpaid. A posted line is never edited: it is reversed and posted anew the same day, its
-// payments matched to it again. Late interest charged before the change stays a debt.
+// are unpaid. A posted line is never edited: it is reversed and posted anew on the change's day,
+// its payments matched to it again, so the days before the change stay as they were read (and may
+// be locked). Late interest charged before the change stays a debt.
 
 type PlanChangesPart = Pick<
   BillingScheduleApi,
@@ -121,11 +122,12 @@ const createPlanChanges = (
     plan: Plan,
     line: Installment,
     amount: Kurus,
-    why: string
+    why: string,
+    date: string
   ): void => {
     if (line.accrualId === null)
       stores.installment.update(line.id, line.version, { amount });
-    else plans.repost(plan, line, amount, why);
+    else plans.repost(plan, line, amount, why, date);
   };
 
   const changePlan = (
@@ -142,10 +144,10 @@ const createPlanChanges = (
         const current = plans.installmentOf(
           stores.installment.require(line.id)
         );
-        if (line.paid > 0) resize(plan, current, line.paid, why);
+        if (line.paid > 0) resize(plan, current, line.paid, why, input.date);
         else {
           if (line.accrualId !== null)
-            ctx.reverse(ctx.accrualRow(line.accrualId), why);
+            ctx.reverse(ctx.accrualRow(line.accrualId), why, input.date);
           stores.installment.remove(line.id, current.version);
         }
       }
@@ -217,6 +219,7 @@ const createPlanChanges = (
       const { before, after } = change;
       const old = new Map(before.lines.map((line) => [line.id, line]));
       const standing = standings.linesOf(plan, plan.date);
+      const today = ctx.today();
       const why =
         reason ??
         fillText(texts.descriptions.changeUndone, { name: plan.name });
@@ -243,13 +246,13 @@ const createPlanChanges = (
         if (was === undefined) {
           charges.takeBack(LINE_TYPE, line.id, why);
           if (line.accrualId !== null)
-            ctx.reverse(ctx.accrualRow(line.accrualId), why);
+            ctx.reverse(ctx.accrualRow(line.accrualId), why, today);
           stores.installment.remove(line.id, line.version);
         } else if (was.amount !== line.amount)
-          resize(plan, line, was.amount, why);
+          resize(plan, line, was.amount, why, today);
       }
       for (const was of before.lines)
-        if (!now.has(was.id)) bringBack(plan, was.id, was.accrualId);
+        if (!now.has(was.id)) bringBack(plan, was.id, was.accrualId, today);
       const { version } = plans.planOf(plan.id);
       stores.plan.update(plan.id, version, {
         total: before.total,
@@ -270,18 +273,19 @@ const createPlanChanges = (
       return undone;
     });
 
-  /** A line the change took out, back in the plan and posted as it was. */
+  /** A line the change took out, back in the plan and posted again on a day. */
   const bringBack = (
     plan: Plan,
     id: InstallmentId,
-    accrualId: AccrualId | null
+    accrualId: AccrualId | null,
+    date: string
   ): void => {
     const gone = stores.installment.require(id, { deleted: true });
     const line = plans.installmentOf(
       stores.installment.restore(id, gone.version as number)
     );
     if (accrualId !== null)
-      plans.postAgain(plan, line, ctx.accrualRow(accrualId), line.amount);
+      plans.postAgain(plan, line, ctx.accrualRow(accrualId), line.amount, date);
   };
 
   const listPlanChanges = (planId: PlanId): PlanChange[] => {

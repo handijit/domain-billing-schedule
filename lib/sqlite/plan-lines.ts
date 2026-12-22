@@ -60,19 +60,21 @@ type PlanParts = {
     date: string,
     rates: PostRates
   ) => Accrual | null;
-  /** Posts a line again as `posted` (its accrual, reversed by now) had it, with this amount. */
+  /** Posts a line again on a day, as `posted` (its accrual, reversed by now) had the rest. */
   postAgain: (
     plan: Plan,
     line: Installment,
     posted: Row,
-    amount: Kurus
+    amount: Kurus,
+    date: string
   ) => Accrual;
-  /** Changes a posted line's amount: reversed, posted anew the same day, its payments kept. */
+  /** Changes a posted line's amount on a day: reversed and posted anew, its payments kept. */
   repost: (
     plan: Plan,
     line: Installment,
     amount: Kurus,
-    reason: string
+    reason: string,
+    date: string
   ) => Accrual;
 };
 
@@ -180,7 +182,13 @@ const createPlanParts = (ctx: Context): PlanParts => {
     return accrual;
   };
 
-  const postAgain: PlanParts["postAgain"] = (plan, line, posted, amount) => {
+  const postAgain: PlanParts["postAgain"] = (
+    plan,
+    line,
+    posted,
+    amount,
+    date
+  ) => {
     const accrual = ctx.insertAccrual(
       {
         accountId: posted.account_id as AccountId,
@@ -193,7 +201,7 @@ const createPlanParts = (ctx: Context): PlanParts => {
         revenueItemId: posted.revenue_item_id as RevenueItemId | null,
         sourceType: posted.source_type as string | null,
         sourceId: posted.source_id as string | null,
-        date: posted.date as string,
+        date: date < (posted.date as string) ? (posted.date as string) : date,
         dueDate: line.dueDate,
         effectiveDueDate: line.effectiveDueDate,
         amount,
@@ -209,11 +217,11 @@ const createPlanParts = (ctx: Context): PlanParts => {
     return accrual;
   };
 
-  const repost: PlanParts["repost"] = (plan, line, amount, reason) => {
+  const repost: PlanParts["repost"] = (plan, line, amount, reason, date) => {
     const posted = ctx.accrualRow(line.accrualId as AccrualId);
     const matches = ctx.allocations(posted.party_movement_id as MovementId);
-    ctx.reverse(posted, reason);
-    const accrual = postAgain(plan, line, posted, amount);
+    ctx.reverse(posted, reason, date);
+    const accrual = postAgain(plan, line, posted, amount, date);
     // The reversal took the payments off the line; they are matched to it again.
     for (const match of matches)
       if (accrual.side === "debit")
