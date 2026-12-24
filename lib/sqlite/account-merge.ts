@@ -126,6 +126,20 @@ const createAccountMerge =
           part.sourceType,
           part.sourceId
         );
+        // What was charged on the parts it took the place of (a devir set anew) comes with it.
+        rewrite(
+          charges,
+          "base_id",
+          { base_id: part.id },
+          `account_id = ? AND base_type = ? AND base_id IN (SELECT old.id
+            FROM party_movement old JOIN party_movement m ON m.id = ?
+              AND old.account_id = m.account_id AND old.source_type = m.source_type
+              AND old.source_id = m.source_id
+            WHERE old.part_id IS NOT NULL AND old.reversed_by IS NOT NULL)`,
+          fromId,
+          MOVEMENT_TYPE,
+          part.id
+        );
         if (part.sourceType === ACCOUNT_TYPE) {
           movePostponements(
             `${ACCOUNT_TYPE}:${fromId}`,

@@ -274,6 +274,49 @@ describe("two opening balances side by side after a merge", () => {
       { baseType: "party.movement", baseId: w.brought, accountId: account },
     ]);
   });
+
+  test("one set anew in place of two keeps their interest through another merge and back", () => {
+    const w = world();
+    const { party, service, ali, aliContact, devir, late } = w;
+    w.merge();
+    w.charge(ali, "2026-01-31");
+    const whole = devir(ali, 15_000);
+    const third = party.contacts.save({ kind: "customer", name: "A. Holding" });
+    const account = party.accounts.ensure(third.id).id;
+    const last = devir(account, 1000);
+    const before = service.listCharges();
+    const alone = late(ali, "2026-03-02");
+    expect(alone).toMatchObject([{ movementId: whole, amount: tl(420) }]);
+    party.contacts.merge({
+      keepId: third.id,
+      mergeId: aliContact.id,
+      mergeVersion: party.contacts.get(aliContact.id)?.version as number,
+    });
+    const amounts = () =>
+      Object.fromEntries(
+        late(account, "2026-03-02").map((line) => [
+          line.movementId,
+          line.amount,
+        ])
+      );
+    expect(amounts()).toEqual({ [whole]: tl(420), [last]: tl(60) });
+    party.contacts.unmerge({ mergeId: aliContact.id });
+    expect(
+      service.listCharges().map(({ baseType, baseId, accountId }) => ({
+        baseType,
+        baseId,
+        accountId,
+      }))
+    ).toEqual(
+      before.map(({ baseType, baseId, accountId }) => ({
+        baseType,
+        baseId,
+        accountId,
+      }))
+    );
+    expect(late(ali, "2026-03-02")).toEqual(alone);
+    expect(amounts()).toEqual({ [last]: tl(60) });
+  });
 });
 
 test("a debt both cards owed of one record keeps the record's day and its own charges", () => {
