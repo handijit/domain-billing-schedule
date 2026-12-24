@@ -24,7 +24,8 @@ All notable changes to this package are documented here. The format follows
   debt its source as before. Late interest runs on each, a postponement stays with its own debt and one payment earns
   the early discount of both. `movePartyAccount` gives the charges and the postponement written under the source before
   the merge to their own movement and journals it, so that domain-party's `unmerge` puts them back. A devir set anew in
-  place of the two counts the interest charged on both, after a further merge too.
+  place of the two counts the interest charged on both, after a further merge too, and one
+  taken back leaves its interest and its postponement to no other debt.
 - `cancelPlan(…, date)` and `undoPlanChange` take the late interest and the discounts of the lines back on the day
   they take the lines themselves back, not on the charges' own days.
 

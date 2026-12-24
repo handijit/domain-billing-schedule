@@ -44,12 +44,42 @@ const PARTS_SQL = `SELECT m.id, m.source_type AS sourceType,
     ORDER BY j.seq LIMIT 1)
   ORDER BY m.id`;
 
+/** Whether this merge moved a movement here from the account that goes (`?1`): 1 or 0. */
+const cameOver = (movement: string): string =>
+  `(COALESCE((SELECT json_extract(j.changes, '$.account_id[0]') FROM data_journal j
+    WHERE j.table_name = 'party_movement' AND j.row_id = ${movement}.id
+      AND json_extract(j.changes, '$.account_id[0]') IS NOT NULL
+    ORDER BY j.seq DESC LIMIT 1), '') = ?1)`;
+
+/** The last debt one of the accounts had of a source and took back, and the source. */
+type Dead = {
+  id: string;
+  sourceType: string;
+  sourceId: string;
+  cameOver: 0 | 1;
+};
+
+/**
+ * The debts one account had taken back while the other's of the same source stands: the devir of
+ * one card removed, the other's in force. What was charged on them is none of the standing one's.
+ */
+const DEAD_SQL = `SELECT MAX(dead.id) AS id, dead.source_type AS sourceType,
+    dead.source_id AS sourceId, ${cameOver("dead")} AS cameOver
+  FROM party_movement dead
+  JOIN party_movement live ON live.source_type = dead.source_type
+    AND live.source_id = dead.source_id AND live.account_id = dead.account_id
+    AND live.part_id IS NULL AND live.reversal_of IS NULL AND live.reversed_by IS NULL
+  WHERE dead.account_id = ?2 AND dead.part_id IS NULL AND dead.reversal_of IS NULL
+    AND dead.reversed_by IS NOT NULL AND ${cameOver("dead")} <> ${cameOver("live")}
+  GROUP BY dead.source_type, dead.source_id, ${cameOver("dead")}`;
+
 /**
  * Moves every schedule, plan, line, rule, charge and recurring record of one party account to
  * another: domain-party's `onAccountMerge` calls it when it merges two accounts. Movements keep
  * their ids, so a line's `party_movement_id` stays right. Two debts of one source that stand side
  * by side now (each account's devir) keep their own charges and postponement: those of the one
- * that came over name its movement. Of what an account may have only once (an active late rule)
+ * that came over name its movement. Those of a debt taken back name its movement too, never the
+ * other account's debt. Of what an account may have only once (an active late rule)
  * the account that stays keeps its own. Each moved row is journaled, as data's `mergeRecords`
  * does, so that taking the merge back brings it back.
  */
@@ -116,6 +146,23 @@ const createAccountMerge =
         );
       };
 
+      /** Gives a movement what one account's replaced parts of its source were charged. */
+      const takeReplaced = (id: string, accountId: AccountId): void => {
+        rewrite(
+          charges,
+          "base_id",
+          { base_id: id },
+          `account_id = ? AND base_type = ? AND base_id IN (SELECT old.id
+            FROM party_movement old JOIN party_movement m ON m.id = ?
+              AND old.account_id = m.account_id AND old.source_type = m.source_type
+              AND old.source_id = m.source_id
+            WHERE old.part_id IS NOT NULL AND old.reversed_by IS NOT NULL)`,
+          accountId,
+          MOVEMENT_TYPE,
+          id
+        );
+      };
+
       for (const part of ctx.all<Part>(PARTS_SQL, fromId, toId)) {
         rewrite(
           charges,
@@ -127,19 +174,7 @@ const createAccountMerge =
           part.sourceId
         );
         // What was charged on the parts it took the place of (a devir set anew) comes with it.
-        rewrite(
-          charges,
-          "base_id",
-          { base_id: part.id },
-          `account_id = ? AND base_type = ? AND base_id IN (SELECT old.id
-            FROM party_movement old JOIN party_movement m ON m.id = ?
-              AND old.account_id = m.account_id AND old.source_type = m.source_type
-              AND old.source_id = m.source_id
-            WHERE old.part_id IS NOT NULL AND old.reversed_by IS NOT NULL)`,
-          fromId,
-          MOVEMENT_TYPE,
-          part.id
-        );
+        takeReplaced(part.id, fromId);
         if (part.sourceType === ACCOUNT_TYPE) {
           movePostponements(
             `${ACCOUNT_TYPE}:${fromId}`,
@@ -163,6 +198,28 @@ const createAccountMerge =
           });
       }
 
+      for (const dead of ctx.all<Dead>(DEAD_SQL, fromId, toId)) {
+        const owner = dead.cameOver === 1 ? fromId : toId;
+        const isDevir = dead.sourceType === ACCOUNT_TYPE;
+        rewrite(
+          charges,
+          "base_id",
+          { base_type: MOVEMENT_TYPE, base_id: dead.id },
+          "account_id = ? AND base_type = ? AND base_id = ?",
+          owner,
+          dead.sourceType,
+          isDevir ? owner : dead.sourceId
+        );
+        takeReplaced(dead.id, owner);
+        const due = isDevir
+          ? ctx.postponementOf(ACCOUNT_TYPE, owner)
+          : undefined;
+        if (due !== undefined)
+          postponement.remove(due.id as string, due.version as number, {
+            reason,
+          });
+      }
+
       const ruleOf = (id: AccountId) =>
         lateRule.list({
           where: "account_id = ? AND is_active = 1",
@@ -173,7 +230,7 @@ const createAccountMerge =
         lateRule.remove(rule.id as string, rule.version as number, { reason });
       for (const { table, column } of ACCOUNT_COLUMNS)
         rewrite(table, column, { [column]: toId }, `${column} = ?`, fromId);
-      // A devir that came over alone, or one taken back since, goes on under the account's name.
+      // A devir that came over alone goes on under the account's name; of two taken back, one does.
       const due = ctx.postponementOf(ACCOUNT_TYPE, fromId);
       if (
         due !== undefined &&

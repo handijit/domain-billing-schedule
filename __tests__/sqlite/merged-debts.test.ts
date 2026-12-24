@@ -317,6 +317,68 @@ describe("two opening balances side by side after a merge", () => {
     expect(late(ali, "2026-03-02")).toEqual(alone);
     expect(amounts()).toEqual({ [last]: tl(60) });
   });
+
+  test.each(["goes", "stays"])(
+    "a devir taken back on the card that %s leaves its interest and its day to no other",
+    (which) => {
+      const w = world();
+      const { ali, twin, service, late } = w;
+      const [dead, live, id] =
+        which === "goes" ? [twin, ali, w.own] : [ali, twin, w.brought];
+      w.postpone(TYPE, dead, "2026-01-11");
+      w.charge(dead, "2026-02-10");
+      w.devir(dead, 0);
+      const alone = late(live, "2026-03-02");
+      const rows = () =>
+        [
+          ...service
+            .listCharges()
+            .map((c) => [c.baseType, c.baseId, c.accountId]),
+          ...service
+            .listPostponements()
+            .map((p) => [p.sourceType, p.sourceId, p.effectiveDate]),
+        ] as const;
+      const before = rows();
+      w.merge();
+      expect(alone).toMatchObject([{ movementId: id, dueDate: "2026-01-01" }]);
+      expect(late(ali, "2026-03-02")).toEqual(alone);
+      w.unmerge();
+      expect(rows()).toEqual(before);
+      expect(late(live, "2026-03-02")).toEqual(alone);
+    }
+  );
+
+  test("two set anew as one and taken back leave a third card's devir its whole interest", () => {
+    const w = world();
+    const { party, ali, aliContact, devir, late } = w;
+    w.merge();
+    w.charge(ali, "2026-01-31");
+    devir(ali, 15_000);
+    devir(ali, 0);
+    const third = party.contacts.save({ kind: "customer", name: "A. Holding" });
+    const account = party.accounts.ensure(third.id).id;
+    const last = devir(account, 1000);
+    party.contacts.merge({
+      keepId: third.id,
+      mergeId: aliContact.id,
+      mergeVersion: party.contacts.get(aliContact.id)?.version as number,
+    });
+    expect(late(account, "2026-03-02")).toMatchObject([
+      { movementId: last, amount: tl(60) },
+    ]);
+  });
+
+  test("two devirs both taken back keep one postponement", () => {
+    const w = world();
+    w.postpone(TYPE, w.ali, "2026-02-01");
+    w.postpone(TYPE, w.twin, "2026-03-01");
+    w.devir(w.ali, 0);
+    w.devir(w.twin, 0);
+    w.merge();
+    expect(w.service.listPostponements()).toMatchObject([
+      { sourceId: w.ali, effectiveDate: "2026-02-01" },
+    ]);
+  });
 });
 
 test("a debt both cards owed of one record keeps the record's day and its own charges", () => {
@@ -358,4 +420,26 @@ test("a debt both cards owed of one record keeps the record's day and its own ch
     { sourceType: "shop.order", sourceId: ORDER },
   ]);
   expect(byMovement(late(twin, "2026-04-02"))[theirs]).toBe("2026-02-01");
+});
+
+test("a record's debt taken back on one card leaves its interest to no other", () => {
+  const { party, ali, twin, merge, late, charge } = world();
+  const set = (mine: number, theirs: number) =>
+    party.ledger.setSourceDebts({
+      sourceType: "shop.order",
+      sourceId: ORDER,
+      date: "2026-01-01",
+      kind: "accrual",
+      debts: new Map([
+        [ali, tl(mine)],
+        [twin, tl(theirs)],
+      ]),
+    });
+  const id = set(1000, 500).get(ali)?.movement?.id;
+  charge(twin, "2026-01-31");
+  set(1000, 0);
+  merge();
+  expect(
+    late(ali, "2026-01-31").find(({ movementId }) => movementId === id)
+  ).toMatchObject({ amount: tl(30) });
 });
