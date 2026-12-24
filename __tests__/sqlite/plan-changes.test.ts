@@ -166,7 +166,7 @@ describe("a plan change", () => {
 
   test("only the latest, while its lines are unpaid and as it left them", () => {
     const { service, party, collect, ali, plan, change } = world();
-    collect(ali, tl(50), "2026-02-01");
+    const early = collect(ali, tl(50), "2026-02-01");
     const first = change();
     const second = change({ count: 2, reason: "İkinci" });
     refused(() => service.undoPlanChange(first.id), "notLatestChange");
@@ -178,10 +178,29 @@ describe("a plan change", () => {
     const kept = service.getPlan(plan.id).installments[0];
     service.reverseAccrual(kept?.accrualId as never);
     refused(() => service.undoPlanChange(first.id), "planMoved");
-    // Nothing of the plan is paid now: it is cancelled, and changed no more.
+    // What had paid the line pays the next one; taken back too, nothing of the plan is paid: it is
+    // cancelled, and changed no more.
+    party.ledger.reverse(early.id);
     service.cancelPlan(plan.id, service.getPlan(plan.id).version);
     refused(() => service.undoPlanChange(first.id), "planNotActive");
     refused(() => change(), "planNotActive");
+  });
+
+  test("a part-paid line keeps its payment beside an older debt of the account", () => {
+    const { service, party, collect, ali, plan, change } = world();
+    collect(ali, tl(50), "2026-03-01");
+    party.ledger.post({
+      accountId: ali,
+      date: "2026-01-01",
+      kind: "charge",
+      side: "debit",
+      amount: tl(500),
+    });
+    change();
+    const [kept] = service.getPlan(plan.id).installments;
+    expect(kept?.amount).toBe(tl(50));
+    const { partyMovementId } = service.getAccrual(kept?.accrualId as never);
+    expect(party.ledger.get(partyMovementId)?.openAmount).toBe(0);
   });
 
   test("interest charged before stays; interest on the new lines goes", () => {

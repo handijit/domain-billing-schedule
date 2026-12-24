@@ -216,9 +216,15 @@ type Context = {
   byKey: (key: string) => Row | undefined;
   /**
    * Reverses a line: a reversal row and the party ledger's reversal, in this transaction. `date`:
-   * the day it is taken back on, never before the line's own; default the line's own.
+   * the day it is taken back on, never before the line's own; default the line's own. What had paid
+   * it goes on to the account's next debt; `isPostedAgain` leaves it for the caller to match.
    */
-  reverse: (row: Row, reason: string, date?: string) => Accrual;
+  reverse: (
+    row: Row,
+    reason: string,
+    date?: string,
+    options?: { isPostedAgain?: boolean }
+  ) => Accrual;
   /** A line's reversal reason: the one given, else "İptal: <reference>". */
   reasonFor: (row: Row, reason: string | null | undefined) => string;
 };
@@ -449,12 +455,13 @@ const createContext = (
         `${ACCRUAL_SELECT} WHERE accrual_key = ? AND reversal_of IS NULL AND reversed_by IS NULL`,
         key
       ),
-    reverse: (row, reason, date) => {
+    reverse: (row, reason, date, { isPostedAgain = false } = {}) => {
       const posted = row.date as string;
       const day = date === undefined || date < posted ? posted : date;
       const movement = ledger().reverse(row.party_movement_id as MovementId, {
         reason,
         date: day,
+        settle: !isPostedAgain,
       });
       const id = newId() as AccrualId;
       const reversal = stores.accrual.insert({

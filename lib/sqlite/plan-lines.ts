@@ -220,7 +220,7 @@ const createPlanParts = (ctx: Context): PlanParts => {
   const repost: PlanParts["repost"] = (plan, line, amount, reason, date) => {
     const posted = ctx.accrualRow(line.accrualId as AccrualId);
     const matches = ctx.allocations(posted.party_movement_id as MovementId);
-    ctx.reverse(posted, reason, date);
+    ctx.reverse(posted, reason, date, { isPostedAgain: true });
     const accrual = postAgain(plan, line, posted, amount, date);
     // The reversal took the payments off the line; they are matched to it again.
     for (const match of matches)

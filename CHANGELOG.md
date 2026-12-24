@@ -6,6 +6,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-24
+
+### Changed
+
+- Requires @handijitcom/domain-party ^1.19.0, whose reversal passes what had paid a line on to the account's next
+  debt. A line posted again with another amount (`changePlan`, `undoPlanChange`) asks it not to: the line's own
+  payments are matched to it again, as before. domain-party 1.19.0 needs this version beside it.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added
