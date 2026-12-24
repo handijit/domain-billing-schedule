@@ -12,6 +12,7 @@ import type {
   LateRuleInput,
   PlanChangeInput,
   PlanInput,
+  PlanSourceInput,
   PostponeInput,
   PostponePlanInput,
   RecurringInput,
@@ -308,6 +309,18 @@ const validatePlanInput = (
   return check.errors;
 };
 
+/** The checks of the document a plan is moved to. */
+const validatePlanSource = (
+  input: PlanSourceInput,
+  texts: BillingScheduleTexts
+): FieldErrors => {
+  const check = checker(texts);
+  // Without a document the check asks for both halves of it.
+  check.source(input.sourceType ?? null, input.sourceId ?? "");
+  if (input.name !== undefined) check.text("name", input.name, 200, true);
+  return check.errors;
+};
+
 /** The checks of a charge by hand. */
 const validateAccrualInput = (
   input: AccrualInput,
@@ -558,6 +571,7 @@ export {
   validateLateRuleInput,
   validatePlanChangeInput,
   validatePlanInput,
+  validatePlanSource,
   validatePostponeInput,
   validatePostponePlanInput,
   validateRecurringInput,

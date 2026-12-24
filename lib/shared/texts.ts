@@ -43,6 +43,8 @@ const BILLING_SCHEDULE_TEXTS = {
       "Yeni taksitlere ödeme alınmış; değişiklik geri alınamaz. Önce tahsilatı geri alın.",
     planMoved:
       "Plan bu değişiklikten sonra başka bir işlemle değişti; değişiklik geri alınamaz.",
+    planWithoutSource:
+      "Bu plan bir belgeye bağlı değil; başka belgeye taşınamaz.",
     chargePaid:
       "Bu borcun gecikme farkına ödeme alınmış. Önce tahsilatı geri alın.",
     noLateRule:

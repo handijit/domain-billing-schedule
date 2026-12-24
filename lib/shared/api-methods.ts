@@ -52,6 +52,7 @@ const BILLING_SCHEDULE_API_METHODS: readonly BillingScheduleMethod[] =
     "removeRecurring",
     "createPlan",
     "cancelPlan",
+    "movePlanSource",
     "accrue",
     "reverseAccrual",
     "runSchedules",

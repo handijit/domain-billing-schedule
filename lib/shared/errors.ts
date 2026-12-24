@@ -53,6 +53,7 @@ const BILLING_SCHEDULE_REFUSAL_CODES = Object.freeze({
   changeUndone: "WRONG_STATUS",
   changePaid: "BLOCKED",
   planMoved: "WRONG_STATUS",
+  planWithoutSource: "BLOCKED",
   chargePaid: "BLOCKED",
   noLateRule: "BLOCKED",
   notEarly: "BLOCKED",

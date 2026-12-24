@@ -84,6 +84,7 @@ export {
   validateLateRuleInput,
   validatePlanChangeInput,
   validatePlanInput,
+  validatePlanSource,
   validatePostponeInput,
   validatePostponePlanInput,
   validateRecurringInput,

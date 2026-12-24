@@ -181,7 +181,7 @@ polymorphic (`source_type` + `source_id`).
   `monthlyRule`, `planLines`, `rollDue`, `inHolidayCalendar`, `LAST_DAY`, `lateCharge`,
   `earlyDiscount`, `paidEarlyDiscount`, `lastEarlyDay`, `spreadPayments`, `sameOccurrences`,
   `resumeDay`.
-- Checks: `validateScheduleInput`, `validatePlanInput`, `validateAccrualInput`,
+- Checks: `validateScheduleInput`, `validatePlanInput`, `validatePlanSource`, `validateAccrualInput`,
   `validateRecurringInput`, `validateCancelPeriodInput`, `validateRevenueItemInput`,
   `validateLateRuleInput`, `validatePostponeInput`, `validatePostponePlanInput`,
   `validatePlanChangeInput`, `validateRecurringTaskInput`, `validateAttendanceLineInput` (field → Turkish sentence).
@@ -204,7 +204,8 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
   changes read its `allocations` and `movements`, a postponement sets its `setDue`.
   - Schedules: `getSchedule`, `listSchedules`, `saveSchedule`, `removeSchedule`,
     `previewSchedules`, `runSchedules`.
-  - Plans: `getPlan`, `listPlans`, `previewPlan`, `createPlan`, `cancelPlan`, `runPlans`,
+  - Plans: `getPlan`, `listPlans`, `previewPlan`, `createPlan`, `cancelPlan`,
+    `movePlanSource`, `runPlans`,
     `getPlanStanding`, `listDueInstallments`.
   - Plan changes: `previewPlanChange`, `changePlan`, `undoPlanChange`, `listPlanChanges`.
   - Postponements: `postpone`, `postponePlan`, `undoPostponement`, `listPostponements`.
@@ -275,6 +276,8 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
   back the interest and discounts of the line;
   `cancelPeriod` reverses a period's lines nothing was paid of (a later run charges them anew);
   `cancelPlan` reverses a plan's posted lines and cancels the rest while nothing of it is paid.
+- **Another document:** `movePlanSource` takes a plan and all its lines, paid or not, to the document
+  that replaced its own (an invoice cancelled and issued anew); the account does not change.
 - **Overdue:** `listOverdue` lists the live lines expected before the day (default the
   company's today) that the ledger still has open, with the days past due.
 
@@ -283,13 +286,13 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
 Every refusal is a `BillingScheduleError` (`@handijitcom/data`'s `ServiceError`) with a Turkish
 sentence, an ORTAK §10 code and `details.reason`:
 
-| Code           | Reasons                                                                                                                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `INVALID`      | `invalid` (`fields` lists each field), `rateRequired`, `outsideHolidayCalendar`                                                                                                                                                                   |
-| `NOT_FOUND`    | `notFound`, `accountNotFound`                                                                                                                                                                                                                     |
-| `CONFLICT`     | `keyConflict`, `ruleExists`                                                                                                                                                                                                                       |
-| `WRONG_STATUS` | `planNotActive`, `alreadyReversed`, `notReversible`, `notLatestChange`, `changeUndone`, `planMoved`                                                                                                                                               |
-| `BLOCKED`      | `scheduleCharged`, `planPaid`, `itemInUse`, `ruleInUse`, `ruleCharged`, `alreadyPaid`, `nothingToPostpone`, `nothingToChange`, `planWouldBeEmpty`, `changePaid`, `chargePaid`, `noLateRule`, `notEarly`, `nothingToDiscount`, `refundAboveCharge` |
+| Code           | Reasons                                                                                                                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID`      | `invalid` (`fields` lists each field), `rateRequired`, `outsideHolidayCalendar`                                                                                                                                                                                        |
+| `NOT_FOUND`    | `notFound`, `accountNotFound`                                                                                                                                                                                                                                          |
+| `CONFLICT`     | `keyConflict`, `ruleExists`                                                                                                                                                                                                                                            |
+| `WRONG_STATUS` | `planNotActive`, `alreadyReversed`, `notReversible`, `notLatestChange`, `changeUndone`, `planMoved`                                                                                                                                                                    |
+| `BLOCKED`      | `scheduleCharged`, `planPaid`, `planWithoutSource`, `itemInUse`, `ruleInUse`, `ruleCharged`, `alreadyPaid`, `nothingToPostpone`, `nothingToChange`, `planWouldBeEmpty`, `changePaid`, `chargePaid`, `noLateRule`, `notEarly`, `nothingToDiscount`, `refundAboveCharge` |
 
 A stale `version` is `@handijitcom/data`'s `VERSION_CONFLICT`.
 

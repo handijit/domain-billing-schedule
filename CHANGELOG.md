@@ -6,6 +6,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
+### Added
+
+- `movePlanSource(id, version, { sourceType, sourceId, name? })`: a plan and every accrual line of it, the reversed
+  ones and the late interest and discounts of its lines included, name another document, for an invoice that was
+  cancelled and issued anew. The ledger, the due dates, what is paid, the postponements and the plan's changes stay
+  as they are, and data's undo takes it back. A cancelled plan is refused, and one that names no document
+  (`planWithoutSource`).
+
 ## [1.2.1] - 2026-12-24
 
 ### Changed

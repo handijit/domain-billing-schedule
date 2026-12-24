@@ -67,6 +67,7 @@ describe("the public API", () => {
         "validateLateRuleInput",
         "validatePlanChangeInput",
         "validatePlanInput",
+        "validatePlanSource",
         "validatePostponeInput",
         "validatePostponePlanInput",
         "validateRecurringInput",

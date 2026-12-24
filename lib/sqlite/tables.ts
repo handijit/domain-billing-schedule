@@ -141,8 +141,14 @@ const accrual = defineTable({
       nullable: true,
       references: "billingschedule_recurring",
     },
-    source_type: { type: "text", nullable: true },
-    source_id: { type: "text", nullable: true, specName: "kayit_id" },
+    // Bond columns: a plan's lines follow it to another document (`movePlanSource`).
+    source_type: { type: "text", nullable: true, link: true },
+    source_id: {
+      type: "text",
+      nullable: true,
+      link: true,
+      specName: "kayit_id",
+    },
     period: { type: "period", nullable: true, specName: "donem" },
     period_start: { type: "date", nullable: true },
     period_end: { type: "date", nullable: true },

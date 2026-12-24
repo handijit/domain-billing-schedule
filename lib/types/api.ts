@@ -224,6 +224,14 @@ type RunPlansInput = RateOptions & {
   planIds?: readonly PlanId[];
 };
 
+/** The document a plan is moved to (`movePlanSource`). */
+type PlanSourceInput = {
+  sourceType: string;
+  sourceId: string;
+  /** The plan's new name; default it keeps its own. */
+  name?: string;
+};
+
 /** What `cancelPlan` did. */
 type CancelPlanResult = {
   plan: PlanDetail;
@@ -700,6 +708,19 @@ type BillingScheduleApi = {
     reason?: string | null,
     date?: string
   ) => CancelPlanResult;
+  /**
+   * Moves a plan to another document (a sale's invoice was cancelled and issued anew): the plan and
+   * every accrual line of it, the reversed ones, those a plan change wrote and its lines' late
+   * interest and discounts included, name the new source, and the plan takes `name` when it is
+   * given. The ledger's movements, the due dates, what is paid, the postponements and the plan's
+   * changes stay as they are. A plan that is there already is answered as it is; a cancelled one is
+   * refused (`planNotActive`), one that names no document too (`planWithoutSource`).
+   */
+  movePlanSource: (
+    id: PlanId,
+    version: number,
+    input: PlanSourceInput
+  ) => PlanDetail;
   accrue: (input: AccrualInput) => Accrual;
   reverseAccrual: (id: AccrualId, reason?: string | null) => Accrual;
   runSchedules: (input: RunSchedulesInput) => RunResult;
@@ -763,6 +784,7 @@ export type {
   CancelPeriodInput,
   CancelPeriodResult,
   CancelPlanResult,
+  PlanSourceInput,
   ChargeQuery,
   ChargeScope,
   DocumentRef,

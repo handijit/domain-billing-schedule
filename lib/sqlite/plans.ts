@@ -3,6 +3,7 @@ import {
   BILLING_SCHEDULE_RECORD_TYPES,
   fillText,
   validatePlanInput,
+  validatePlanSource,
 } from "@handijitcom/domain-billing-schedule";
 import type {
   Accrual,
@@ -13,6 +14,7 @@ import type {
   PlanInput,
   PlanLine,
   PlanQuery,
+  PlanSourceInput,
   RunPlansInput,
   RunResult,
 } from "@handijitcom/domain-billing-schedule";
@@ -36,6 +38,7 @@ type PlansPart = Pick<
   | "previewPlan"
   | "createPlan"
   | "cancelPlan"
+  | "movePlanSource"
   | "runPlans"
 >;
 
@@ -160,6 +163,51 @@ const createPlans = (
       return { plan: detail, reversed };
     });
 
+  /** The accrual lines a plan answers for: its own, and the interest and discounts of its lines. */
+  const accrualsOf = (id: PlanId): string[] =>
+    ctx
+      .all<{ id: string }>(
+        `WITH charged AS (
+          SELECT c.accrual_id AS id FROM billingschedule_charge c
+            JOIN billingschedule_installment i ON i.id = c.base_id
+            WHERE i.plan_id = ? AND c.base_type = ? AND c.accrual_id IS NOT NULL)
+        SELECT id FROM billingschedule_accrual
+          WHERE plan_id = ? OR id IN (SELECT id FROM charged)
+            OR reversal_of IN (SELECT id FROM charged)
+          ORDER BY created_at, id`,
+        id,
+        BILLING_SCHEDULE_RECORD_TYPES.installment,
+        id
+      )
+      .map((row) => row.id);
+
+  const movePlanSource = (
+    id: PlanId,
+    version: number,
+    input: PlanSourceInput
+  ): PlanDetail =>
+    ctx.tx(() => {
+      ctx.invalid(validatePlanSource(input, texts));
+      const plan = planOf(id);
+      parts.assertActive(plan);
+      const { name, sourceId, sourceType } = input;
+      if (plan.sourceId === null) ctx.fail("planWithoutSource");
+      if (plan.sourceType === sourceType && plan.sourceId === sourceId)
+        return getPlan(id);
+      stores.plan.update(id, version, {
+        source_type: sourceType,
+        source_id: sourceId,
+        ...(name === undefined ? {} : { name: name.trim() }),
+      });
+      // A ledger's rows never change but in their bonds, one column at a time.
+      for (const accrual of accrualsOf(id)) {
+        stores.accrual.link(accrual, "source_type", sourceType);
+        stores.accrual.link(accrual, "source_id", sourceId);
+      }
+      ctx.emit({ type: "plan.updated", planId: id });
+      return getPlan(id);
+    });
+
   const runPlans = (input: RunPlansInput): RunResult =>
     ctx.tx(() => {
       const only = input.planIds === undefined ? null : new Set(input.planIds);
@@ -192,7 +240,15 @@ const createPlans = (
       return { created, skipped: 0 };
     });
 
-  return { getPlan, listPlans, previewPlan, createPlan, cancelPlan, runPlans };
+  return {
+    getPlan,
+    listPlans,
+    previewPlan,
+    createPlan,
+    cancelPlan,
+    movePlanSource,
+    runPlans,
+  };
 };
 
 export { createPlans };
