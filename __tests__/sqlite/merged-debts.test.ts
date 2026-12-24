@@ -348,6 +348,42 @@ describe("two opening balances side by side after a merge", () => {
     }
   );
 
+  test("a merge taken back and made the other way round tells the two devirs apart", () => {
+    const w = world();
+    const { party, service, ali, twin, aliContact, twinContact, late } = w;
+    w.merge();
+    w.unmerge();
+    w.postpone(TYPE, ali, "2026-01-11");
+    expect(w.charge(ali, "2026-02-10")).toEqual([tl(300)]);
+    w.devir(ali, 0);
+    const rows = () => [service.listCharges(), service.listPostponements()];
+    const known = () =>
+      rows().map((list) =>
+        list.map((row) =>
+          "baseId" in row
+            ? [row.baseType, row.baseId, row.accountId]
+            : [row.sourceType, row.sourceId, row.effectiveDate]
+        )
+      );
+    const before = known();
+    const merge = () =>
+      party.contacts.merge({
+        keepId: twinContact.id,
+        mergeId: aliContact.id,
+        mergeVersion: party.contacts.get(aliContact.id)?.version as number,
+      });
+    const whole = [
+      { movementId: w.brought, dueDate: "2026-01-01", amount: tl(360) },
+    ];
+    merge();
+    expect(late(twin, "2026-03-02")).toEqual(whole);
+    party.contacts.unmerge({ mergeId: aliContact.id });
+    expect(known()).toEqual(before);
+    // The same once more: what the last merge wrote is not taken for this one's.
+    merge();
+    expect(late(twin, "2026-03-02")).toEqual(whole);
+  });
+
   test("two set anew as one and taken back leave a third card's devir its whole interest", () => {
     const w = world();
     const { party, ali, aliContact, devir, late } = w;

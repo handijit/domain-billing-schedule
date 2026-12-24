@@ -44,12 +44,21 @@ const PARTS_SQL = `SELECT m.id, m.source_type AS sourceType,
     ORDER BY j.seq LIMIT 1)
   ORDER BY m.id`;
 
-/** Whether this merge moved a movement here from the account that goes (`?1`): 1 or 0. */
+/**
+ * Where the journal of this very merge begins: domain-party moves the rows one after another, each
+ * written as `["from","to"]` (`?2`), and removes the account last. What stands before that run is
+ * older; a merge taken back is written with the same two accounts and ends with its own note.
+ */
+const BEFORE_SQL = `SELECT COALESCE((SELECT j.seq FROM data_journal j
+  WHERE instr(j.changes, ?2) = 0 AND j.seq < (SELECT MAX(d.seq) FROM data_journal d
+    WHERE d.table_name = 'party_account' AND d.row_id = ?1 AND d.op = 'delete')
+  ORDER BY j.seq DESC LIMIT 1), 0) AS seq`;
+
+/** Whether this merge (the journal after `?3`) moved a movement here from `?1`: 1 or 0. */
 const cameOver = (movement: string): string =>
-  `(COALESCE((SELECT json_extract(j.changes, '$.account_id[0]') FROM data_journal j
-    WHERE j.table_name = 'party_movement' AND j.row_id = ${movement}.id
-      AND json_extract(j.changes, '$.account_id[0]') IS NOT NULL
-    ORDER BY j.seq DESC LIMIT 1), '') = ?1)`;
+  `EXISTS (SELECT 1 FROM data_journal j
+    WHERE j.table_name = 'party_movement' AND j.row_id = ${movement}.id AND j.seq > ?3
+      AND json_extract(j.changes, '$.account_id[0]') = ?1)`;
 
 /** The last debt one of the accounts had of a source and took back, and the source. */
 type Dead = {
@@ -198,7 +207,12 @@ const createAccountMerge =
           });
       }
 
-      for (const dead of ctx.all<Dead>(DEAD_SQL, fromId, toId)) {
+      const { seq } = ctx.get<{ seq: number }>(
+        BEFORE_SQL,
+        fromId,
+        JSON.stringify([fromId, toId])
+      ) as { seq: number };
+      for (const dead of ctx.all<Dead>(DEAD_SQL, fromId, toId, seq)) {
         const owner = dead.cameOver === 1 ? fromId : toId;
         const isDevir = dead.sourceType === ACCOUNT_TYPE;
         rewrite(
