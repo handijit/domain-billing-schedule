@@ -475,6 +475,11 @@ type ReverseChargesInput = {
   /** Late interest forgiven: its days are not charged again. Default false: they may be. */
   waive?: boolean;
   reason?: string | null;
+  /**
+   * The day the reversals are written on, when the charge's own day is closed by now; a day before
+   * a line's own counts as the line's. Default: each line's own day.
+   */
+  date?: string;
 };
 
 /** What `postpone` takes. */

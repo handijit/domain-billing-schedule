@@ -447,6 +447,23 @@ describe("late interest", () => {
     expect(service.listCharges({ status: "active" })).toEqual([]);
   });
 
+  test("the interest of a cancelled plan goes back on the cancellation's day", () => {
+    const { service, ali, charge } = world();
+    const plan = service.createPlan({
+      accountId: ali,
+      name: "Taksit",
+      date: "2026-01-01",
+      total: tl(300),
+      count: 3,
+      firstDue: "2026-01-31",
+    });
+    charge("2026-03-02");
+    const [interest] = service.listCharges();
+    service.cancelPlan(plan.id, plan.version, null, "2026-04-02");
+    const { reversedBy } = service.getAccrual(interest?.accrualId as never);
+    expect(service.getAccrual(reversedBy as never).date).toBe("2026-04-02");
+  });
+
   test("a foreign account's interest is posted at the rate given", () => {
     const { service, usd, balanceOf } = world();
     service.accrue({
@@ -746,6 +763,34 @@ describe("the early payment discount", () => {
       })
     ).toMatchObject({ amount: 100, accrualId: null, documentId: MISSING });
     expect(service.reverseCharges({ document })).toHaveLength(1);
+  });
+
+  test("its reversal is written on the day given, never before its own", () => {
+    const { service, party, ali, invoice, collect } = world(early);
+    const taken = (date?: string) => {
+      const bill = invoice(1_000, "2026-01-01", "2026-06-30");
+      const payment = collect(ali, tl(970), "2026-01-20");
+      const { accrualId } = service.applyEarlyDiscount({
+        movementId: bill.id,
+        paymentId: payment.id,
+      });
+      service.reverseCharges({
+        paymentId: payment.id,
+        ...(date === undefined ? {} : { date }),
+      });
+      party.ledger.reverse(payment.id, { reason: "Yanlış" });
+      party.ledger.reverse(bill.id, { reason: "Yanlış" });
+      const { reversedBy } = service.getAccrual(accrualId as never);
+      return service.getAccrual(reversedBy as never).date;
+    };
+    expect(taken()).toBe("2026-01-20");
+    expect(taken("2026-02-11")).toBe("2026-02-11");
+    expect(taken("2026-01-05")).toBe("2026-01-20");
+    refused(
+      () => service.reverseCharges({ chargeIds: [], date: "2026-02-30" }),
+      "invalid",
+      "INVALID"
+    );
   });
 
   test("an invoice paid by a plan has no discount of its own", () => {

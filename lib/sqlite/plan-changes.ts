@@ -244,7 +244,7 @@ const createPlanChanges = (
       for (const line of now.values()) {
         const was = old.get(line.id);
         if (was === undefined) {
-          charges.takeBack(LINE_TYPE, line.id, why);
+          charges.takeBack(LINE_TYPE, line.id, why, today);
           if (line.accrualId !== null)
             ctx.reverse(ctx.accrualRow(line.accrualId), why, today);
           stores.installment.remove(line.id, line.version);

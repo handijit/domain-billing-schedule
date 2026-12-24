@@ -255,7 +255,8 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
   the charge that a document of the host posts. Run it before changing a rule or a plan.
 - **Early payment discount:** a payment matched to a debt at least `earlyMinDays` before it is due
   earns its share of `earlyPct`; what `previewEarlyDiscounts` asks for closes the debt to the
-  kuruş. When the payment is taken back, `reverseCharges({ paymentId })` takes its discount back.
+  kuruş. When the payment is taken back, `reverseCharges({ paymentId, date })` takes its discount
+  back, on `date` when the payment's month is closed by then.
 - **Postponement:** the record keeps its due date; `effectiveDueDate` is the day it is expected on.
   Only to a later day, only while something is open; undone, the day before it is back.
 - **Plan change:** a paid line stays, a part-paid one stays by what was paid, the rest plus

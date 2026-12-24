@@ -143,7 +143,7 @@ const createPlans = (
       for (const line of installmentsOf(id)) {
         const { installment } = BILLING_SCHEDULE_RECORD_TYPES;
         if (charges.isPaid(installment, line.id)) ctx.fail("chargePaid");
-        charges.takeBack(installment, line.id, why);
+        charges.takeBack(installment, line.id, why, date);
         const postponement = ctx.postponementOf(installment, line.id);
         if (postponement !== undefined)
           stores.postponement.remove(

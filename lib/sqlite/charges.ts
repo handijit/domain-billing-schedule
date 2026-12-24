@@ -93,7 +93,12 @@ type ChargeBook = {
   /** Whether something was paid of the late interest posted for a debt. */
   isPaid: (baseType: string, baseId: string) => boolean;
   /** Takes back what was posted for a debt that is taken back itself. */
-  takeBack: (baseType: string, baseId: string, reason: string) => void;
+  takeBack: (
+    baseType: string,
+    baseId: string,
+    reason: string,
+    date?: string
+  ) => void;
   /** The same for an accrual line, by the plan line it posts or by itself. */
   takeBackOf: (accrual: Row, reason: string) => void;
   /** Marks the charge a reversed accrual line posted, if it posted one. */
@@ -556,15 +561,20 @@ const createCharges = (
     return settled;
   };
 
-  const reverseLine = (charge: Charge, reason: string | null): void => {
+  const reverseLine = (
+    charge: Charge,
+    reason: string | null,
+    date?: string
+  ): void => {
     if (charge.accrualId === null) return;
     const row = ctx.accrualRow(charge.accrualId);
-    if (row.reversed_by === null) ctx.reverse(row, ctx.reasonFor(row, reason));
+    if (row.reversed_by === null)
+      ctx.reverse(row, ctx.reasonFor(row, reason), date);
   };
 
   const reverseCharges = (input: ReverseChargesInput): Charge[] =>
     ctx.tx(() => {
-      const { chargeIds, paymentId, document, reason = null } = input;
+      const { chargeIds, date, document, paymentId, reason = null } = input;
       if (
         chargeIds === undefined &&
         paymentId === undefined &&
@@ -573,6 +583,7 @@ const createCharges = (
         throw new TypeError(
           "reverseCharges: give chargeIds, paymentId or document"
         );
+      ctx.checkDays({ date });
       const charges =
         chargeIds === undefined
           ? listCharges({
@@ -588,7 +599,7 @@ const createCharges = (
             ? "waived"
             : "reversed";
         if (charge.status === "reversed" || charge.status === status) return [];
-        reverseLine(charge, reason);
+        reverseLine(charge, reason, date);
         return [settle(charge, status)];
       });
     });
@@ -607,9 +618,9 @@ const createCharges = (
       return charge.kind === "late" && line.openAmount !== line.amount;
     });
 
-  const takeBack: ChargeBook["takeBack"] = (baseType, baseId, reason) => {
+  const takeBack: ChargeBook["takeBack"] = (baseType, baseId, reason, date) => {
     for (const charge of postedFor(baseType, baseId)) {
-      reverseLine(charge, reason);
+      reverseLine(charge, reason, date);
       settle(charge, "reversed");
     }
   };

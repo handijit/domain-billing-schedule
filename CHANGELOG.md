@@ -6,6 +6,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+### Added
+
+- `reverseCharges({ …, date })`: the day the reversals are written on, for a payment taken back after its month was
+  closed. A day before a line's own counts as the line's; without one they stay on the lines' own days, as before.
+
+### Fixed
+
+- `cancelPlan(…, date)` and `undoPlanChange` take the late interest and the discounts of the lines back on the day
+  they take the lines themselves back, not on the charges' own days.
+
 ## [1.3.0] - 2026-12-24
 
 ### Added
