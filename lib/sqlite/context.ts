@@ -125,6 +125,18 @@ type BillingScheduleServiceOptions = {
   onEvent?: (event: BillingScheduleEvent) => void;
 };
 
+/** The base of a movement known by itself. */
+const MOVEMENT_TYPE = "party.movement";
+
+/** What a debt is known by: a record's type and id. */
+type DebtBase = { type: string; id: string };
+
+/** The part of a movement its base is read from. */
+type BaseMovement = Pick<
+  Movement,
+  "id" | "accountId" | "sourceType" | "sourceId"
+>;
+
 /** An accrual line to write and post. */
 type NewAccrual = {
   accountId: AccountId;
@@ -203,6 +215,16 @@ type Context = {
   postponementOf: (type: string, id: string) => Row | undefined;
   /** The day a record is expected on by its postponement, or null. */
   postponedTo: (type: string, id: string) => string | null;
+  /**
+   * What a debt posted by a movement is known by in the postponements and the charges: its source,
+   * or the movement itself when it has none or stands beside another of its source (`isPart`).
+   */
+  baseOf: (movement: BaseMovement) => DebtBase;
+  /**
+   * The movements of the account a merge brought beside one of the same source and that were taken
+   * back since: what was charged on them counts for the debt that took their place.
+   */
+  replacedParts: (movement: BaseMovement) => string[];
   /** A party account, or `accountNotFound`. */
   account: (id: AccountId) => Account;
   /** The rate to post an account's line with: 1 for TRY, else the one given or `rateRequired`. */
@@ -312,6 +334,27 @@ const createContext = (
     );
   const postponedTo: Context["postponedTo"] = (type, id) =>
     (postponementOf(type, id)?.effective_date as string | undefined) ?? null;
+  const isPart = (id: string): boolean =>
+    get(
+      "SELECT 1 FROM party_movement WHERE id = ? AND part_id IS NOT NULL",
+      id
+    ) !== undefined;
+  const baseOf: Context["baseOf"] = ({ id, sourceId, sourceType }) =>
+    sourceType === null || sourceId === null || isPart(id)
+      ? { type: MOVEMENT_TYPE, id }
+      : { type: sourceType, id: sourceId };
+  const replacedParts: Context["replacedParts"] = ({
+    accountId,
+    sourceId,
+    sourceType,
+  }) =>
+    all<{ id: string }>(
+      `SELECT id FROM party_movement WHERE account_id = ? AND source_type = ? AND source_id = ?
+        AND part_id IS NOT NULL AND reversed_by IS NOT NULL`,
+      accountId,
+      sourceType,
+      sourceId
+    ).map(({ id }) => id);
   /** A plan line's accrual is postponed by its line, any other by itself. */
   const accrualPostponedTo = (row: Row): string | null =>
     row.installment_id === null
@@ -379,6 +422,8 @@ const createContext = (
         : toRevenueItem(found(stores.revenueItem.get(id), "revenueItem")),
     postponementOf,
     postponedTo,
+    baseOf,
+    replacedParts,
     account: (id) => ledger().account(id) ?? fail("accountNotFound"),
     rateOf: (currency, { rate, rates }) => {
       if (currency === BASE_CURRENCY) return BASE_RATE;
@@ -508,7 +553,7 @@ const createContext = (
   return context;
 };
 
-export { createContext, dayTr, filtersOf };
+export { createContext, dayTr, filtersOf, MOVEMENT_TYPE };
 export type {
   BillingLedger,
   BillingScheduleServiceOptions,

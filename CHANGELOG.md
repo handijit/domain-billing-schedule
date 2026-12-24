@@ -13,8 +13,18 @@ All notable changes to this package are documented here. The format follows
 - `reverseCharges({ …, date })`: the day the reversals are written on, for a payment taken back after its month was
   closed. A day before a line's own counts as the line's; without one they stay on the lines' own days, as before.
 
+### Changed
+
+- Requires @handijitcom/domain-party ^1.20.0, whose merge of two accounts leaves two debts of one source side by side.
+
 ### Fixed
 
+- Two debts of one source on one account (the devir of each merged card) are known apart: the one the merge brought
+  over has the base `party.movement` and its movement's id in the previews, the charges and the postponements, any other
+  debt its source as before. Late interest runs on each, a postponement stays with its own debt and one payment earns
+  the early discount of both. `movePartyAccount` gives the charges and the postponement written under the source before
+  the merge to their own movement and journals it, so that domain-party's `unmerge` puts them back. A devir set anew in
+  place of the two counts the interest charged on both.
 - `cancelPlan(…, date)` and `undoPlanChange` take the late interest and the discounts of the lines back on the day
   they take the lines themselves back, not on the charges' own days.
 

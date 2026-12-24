@@ -38,7 +38,7 @@ import type {
 } from "@handijitcom/domain-party";
 
 import type { Catalog } from "./catalog";
-import { dayTr, filtersOf } from "./context";
+import { dayTr, filtersOf, MOVEMENT_TYPE } from "./context";
 import type { Context } from "./context";
 import type { PlanParts } from "./plan-lines";
 import { toAccrual, toCharge, toPlan } from "./rows";
@@ -57,8 +57,6 @@ const NOT_A_DEBT: ReadonlySet<string> = new Set([...SETTLING_KINDS, LATE_KIND]);
 const PAGE = 2000;
 
 const { installment: LINE_TYPE } = BILLING_SCHEDULE_RECORD_TYPES;
-/** The base of a movement that has no source. */
-const MOVEMENT_TYPE = "party.movement";
 
 /** A debt as interest and discounts are worked out on it. */
 type Debt = {
@@ -165,8 +163,6 @@ const createCharges = (
     movement: Movement,
     planned: ReadonlySet<MovementId>
   ): Debt | null => {
-    const baseType = movement.sourceType ?? MOVEMENT_TYPE;
-    const baseId = movement.sourceId ?? movement.id;
     if (
       movement.side !== "debit" ||
       movement.amount === 0 ||
@@ -175,12 +171,13 @@ const createCharges = (
       NOT_A_DEBT.has(movement.kind) ||
       planned.has(movement.id) ||
       chargesOf([
-        ["document_type", baseType],
-        ["document_id", baseId],
+        ["document_type", movement.sourceType ?? MOVEMENT_TYPE],
+        ["document_id", movement.sourceId ?? movement.id],
         ["status <> ?", "reversed"],
       ]).length > 0
     )
       return null;
+    const { id: baseId, type: baseType } = ctx.baseOf(movement);
     return {
       accountId: movement.accountId,
       baseType,
@@ -327,6 +324,31 @@ const createCharges = (
     return charge;
   };
 
+  /** The late interest charged on a debt, and on what it took the place of, by day. */
+  const lateChargesOf = ({
+    accountId,
+    baseId,
+    baseType,
+    movement,
+  }: Debt): Charge[] => {
+    const on = (type: string, id: string): Charge[] =>
+      chargesOf([
+        ["kind", "late"],
+        ["status <> ?", "reversed"],
+        ["base_type", type],
+        ["base_id", id],
+        ["account_id", accountId],
+      ]);
+    const replaced =
+      movement === null || baseType === MOVEMENT_TYPE
+        ? []
+        : ctx.replacedParts(movement);
+    return [
+      ...on(baseType, baseId),
+      ...replaced.flatMap((id) => on(MOVEMENT_TYPE, id)),
+    ];
+  };
+
   /** What of a debt's late interest is not charged yet, or null when nothing is. */
   const lateLineOf = (
     debt: Debt,
@@ -335,13 +357,7 @@ const createCharges = (
     if (debt.dueDate >= asOf) return null;
     const rule = catalog.lateRuleFor(debt);
     if (rule === null) return null;
-    const before = chargesOf([
-      ["kind", "late"],
-      ["status <> ?", "reversed"],
-      ["base_type", debt.baseType],
-      ["base_id", debt.baseId],
-      ["account_id", debt.accountId],
-    ]);
+    const before = lateChargesOf(debt);
     // Days another rule charged stay as they were charged; days before the rule are free.
     const start = [
       debt.dueDate,

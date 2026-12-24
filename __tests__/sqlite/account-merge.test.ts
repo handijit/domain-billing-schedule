@@ -127,12 +127,17 @@ describe("two party accounts merged", () => {
     }
     const kept = rule(ali, "Ali");
     rule(twinAccount, "İkiz");
+    // The twin's devir was taken back since: its postponement has no debt to stay with.
+    party.ledger.setOpeningBalance({
+      accountId: twinAccount,
+      date: "2026-01-01",
+      amount: tl(0),
+    });
     merge();
     expect(service.listLateRules().map((each) => each.id)).toEqual([kept.id]);
     expect(service.listPostponements()).toMatchObject([
       { sourceId: ali, effectiveDate: "2026-03-01" },
     ]);
-    // The two opening balances are one debt now, late from the day of the one that stays.
     expect(
       service.previewLateCharges({
         asOf: "2026-03-11",
@@ -140,7 +145,7 @@ describe("two party accounts merged", () => {
         scope: "account",
       })
     ).toMatchObject([
-      { baseType: "party.account", baseId: ali, amount: 200, daysLate: 10 },
+      { baseType: "party.account", baseId: ali, amount: 100, daysLate: 10 },
     ]);
   });
 
