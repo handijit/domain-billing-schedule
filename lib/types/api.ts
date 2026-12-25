@@ -164,15 +164,27 @@ type AccrualInput = {
   description?: string | null;
 };
 
-/** What `runSchedules` and `previewSchedules` take. */
-type RunSchedulesInput = RateOptions & {
-  /** Periods that start on this day or before are charged. */
-  upTo: string;
-  /** Only these schedules; default every active one. */
-  scheduleIds?: readonly ScheduleId[];
-  /** Leave these out (the run's exceptions). */
-  exclude?: readonly ScheduleId[];
+/** The day a run writes again what was taken back. */
+type PostedAgain = {
+  /**
+   * The day a line written before under the same key and taken back since is written on again, so
+   * that the days before keep what was owed on them; its period, its due date and the debt's age
+   * stay. A day before the line's own counts as the line's. A line written for the first time
+   * stays on its own day. Default: each on its own day.
+   */
+  postedOn?: string;
 };
+
+/** What `runSchedules` and `previewSchedules` take. */
+type RunSchedulesInput = RateOptions &
+  PostedAgain & {
+    /** Periods that start on this day or before are charged. */
+    upTo: string;
+    /** Only these schedules; default every active one. */
+    scheduleIds?: readonly ScheduleId[];
+    /** Leave these out (the run's exceptions). */
+    exclude?: readonly ScheduleId[];
+  };
 
 /** A period a run charges (or charged already: `exists`). */
 type ScheduleRunLine = {
@@ -183,6 +195,8 @@ type ScheduleRunLine = {
   periodStart: string;
   periodEnd: string;
   date: string;
+  /** The line's own day, when it is written again on a later one (`postedOn`). */
+  countsFrom?: string;
   dueDate: string;
   amount: Kurus;
   currency: string;
@@ -219,10 +233,11 @@ type CancelPeriodResult = {
 };
 
 /** What `runPlans` takes: post the lines of `on_due` plans that fell due. */
-type RunPlansInput = RateOptions & {
-  upTo: string;
-  planIds?: readonly PlanId[];
-};
+type RunPlansInput = RateOptions &
+  PostedAgain & {
+    upTo: string;
+    planIds?: readonly PlanId[];
+  };
 
 /** The document a plan is moved to (`movePlanSource`). */
 type PlanSourceInput = {

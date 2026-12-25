@@ -1,7 +1,15 @@
 import { describe, expect, test } from "vitest";
 
 import type { ScheduleId } from "../../lib/index";
-import { MISSING, monthly, rate, refused, setup, tl } from "../support/billing";
+import {
+  MISSING,
+  monthly,
+  openOn,
+  rate,
+  refused,
+  setup,
+  tl,
+} from "../support/billing";
 
 describe("periodic charges", () => {
   test("a run charges each period once, the first and last by their days", () => {
@@ -314,5 +322,100 @@ describe("periodic charges", () => {
         "INVALID"
       )
     ).toEqual({ amount: "Sıfırdan büyük bir tutar girin." });
+  });
+});
+
+describe("a period taken back and charged again on a later day (`postedOn`)", () => {
+  /** A rent of 31.000 for December (1.000 a day), cut to its first 12 days on the 12th. */
+  const cut = (postedOn?: string) => {
+    const base = setup();
+    const { service, ali } = base;
+    const schedule = service.saveSchedule({
+      accountId: ali,
+      amount: tl(31_000),
+      rule: monthly("2026-12-01"),
+      startsOn: "2026-12-01",
+      dueOffsetDays: 4,
+    });
+    const [line] = service.runSchedules({ upTo: "2026-12-01" }).created;
+    service.reverseAccrual(line?.id as never, "Erken iade", "2026-12-12");
+    service.saveSchedule({ ...schedule, endsOn: "2026-12-12" });
+    const input = {
+      upTo: "2026-12-31",
+      ...(postedOn === undefined ? {} : { postedOn }),
+    };
+    const preview = service.previewSchedules(input);
+    const { created } = service.runSchedules(input);
+    const open = (day: string) =>
+      openOn(base, day).map((row) => row["open_amount"]);
+    return { ...base, preview, created, open };
+  };
+
+  test("the days before keep the whole rent, the day of the return the rest", () => {
+    const { open, created, preview, party, ali, service } = cut("2026-12-12");
+    for (const day of ["2026-12-01", "2026-12-11"])
+      expect(open(day), day).toEqual([tl(31_000)]);
+    for (const day of ["2026-12-12", "2026-12-31"])
+      expect(open(day), day).toEqual([tl(12_000)]);
+    expect(preview).toMatchObject([
+      { date: "2026-12-12", countsFrom: "2026-12-01", dueDate: "2026-12-05" },
+    ]);
+    expect(created).toMatchObject([
+      {
+        date: "2026-12-12",
+        dueDate: "2026-12-05",
+        period: "2026-12",
+        periodStart: "2026-12-01",
+        amount: tl(12_000),
+      },
+    ]);
+    // The debt keeps its age.
+    expect(
+      party.ledger
+        .movements({ accountId: ali })
+        .rows.find(({ id }) => id === created[0]?.partyMovementId)
+    ).toMatchObject({ date: "2026-12-12", countsFrom: "2026-12-01" });
+    expect(
+      party.ledger
+        .accountStatement({ accountId: ali })
+        .rows.map(({ date, debit, credit }) => [date, debit - credit])
+    ).toEqual([
+      ["2026-12-01", tl(31_000)],
+      ["2026-12-12", -tl(31_000)],
+      ["2026-12-12", tl(12_000)],
+    ]);
+    // Run again: once.
+    expect(
+      service.runSchedules({ upTo: "2026-12-31", postedOn: "2026-12-20" })
+        .created
+    ).toEqual([]);
+  });
+
+  test("without it, or with a day before the line's own, on the line's day", () => {
+    for (const day of [undefined, "2026-11-20", "2026-12-01"]) {
+      const { created, preview } = cut(day);
+      expect(created).toMatchObject([{ date: "2026-12-01" }]);
+      expect(preview[0]).not.toHaveProperty("countsFrom");
+    }
+  });
+
+  test("a period charged for the first time stays on its own day", () => {
+    const { service, ali } = setup();
+    service.saveSchedule({
+      accountId: ali,
+      amount: tl(100),
+      rule: monthly("2026-10-01"),
+      startsOn: "2026-10-01",
+    });
+    expect(
+      service
+        .runSchedules({ upTo: "2026-11-30", postedOn: "2026-12-12" })
+        .created.map((line) => line.date)
+    ).toEqual(["2026-10-01", "2026-11-01"]);
+    refused(
+      () =>
+        service.runSchedules({ upTo: "2026-11-30", postedOn: "12.12.2026" }),
+      "invalid"
+    );
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { PlanId } from "../../lib/index";
-import { MISSING, rate, refused, setup, tl } from "../support/billing";
+import { MISSING, openOn, rate, refused, setup, tl } from "../support/billing";
 
 describe("payment plans", () => {
   test("equal instalments with a down payment, posted when made; the kuruş on the last", () => {
@@ -271,4 +271,42 @@ describe("payment plans", () => {
       "accountNotFound"
     );
   });
+});
+
+test("a line taken back is posted again on `postedOn`, a new one on its own day", () => {
+  const base = setup();
+  const { service, ali, party } = base;
+  const plan = service.createPlan({
+    accountId: ali,
+    name: "Taksit",
+    date: "2026-11-01",
+    total: tl(200),
+    count: 2,
+    dates: ["2026-11-10", "2026-12-10"],
+    accrue: "on_due",
+  });
+  const [first] = service.runPlans({ upTo: "2026-11-30" }).created;
+  service.reverseAccrual(first?.id as never, null, "2026-12-12");
+  refused(
+    () => service.runPlans({ upTo: "2026-12-31", postedOn: "x" }),
+    "invalid"
+  );
+  const { created } = service.runPlans({
+    upTo: "2026-12-31",
+    postedOn: "2026-12-15",
+  });
+  expect(created.map((line) => [line.date, line.dueDate])).toEqual([
+    ["2026-12-15", "2026-11-10"],
+    ["2026-12-10", "2026-12-10"],
+  ]);
+  expect(
+    party.ledger
+      .movements({ accountId: ali })
+      .rows.find(({ id }) => id === created[0]?.partyMovementId)
+  ).toMatchObject({ countsFrom: "2026-11-10" });
+  expect(service.getPlan(plan.id).installments[0]?.status).toBe("accrued");
+  const open = (day: string) =>
+    openOn(base, day).map((row) => row["open_amount"]);
+  expect(open("2026-12-09")).toEqual([tl(100)]);
+  expect(open("2026-12-31")).toEqual([tl(100), tl(100)]);
 });

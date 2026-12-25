@@ -210,6 +210,7 @@ const createPlans = (
 
   const runPlans = (input: RunPlansInput): RunResult =>
     ctx.tx(() => {
+      ctx.checkDays({ postedOn: input.postedOn });
       const only = input.planIds === undefined ? null : new Set(input.planIds);
       const created: Accrual[] = [];
       const plans = stores.plan

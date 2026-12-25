@@ -58,7 +58,7 @@ type PlanParts = {
     plan: Plan,
     line: Installment,
     date: string,
-    rates: PostRates
+    rates: PostRates & { postedOn?: string }
   ) => Accrual | null;
   /** Posts a line again on a day, as `posted` (its accrual, reversed by now) had the rest. */
   postAgain: (
@@ -157,19 +157,20 @@ const createPlanParts = (ctx: Context): PlanParts => {
       stores.installment.update(line.id, line.version, { status: "cancelled" });
       return null;
     }
+    const key = `installment:${line.id}`;
     const accrual = ctx.insertAccrual(
       {
         accountId: plan.accountId,
         kind: "installment",
         side: plan.direction === "receivable" ? "debit" : "credit",
         movementKind: "installment",
-        key: `installment:${line.id}`,
+        key,
         planId: plan.id,
         installmentId: line.id,
         revenueItemId: plan.revenueItemId,
         sourceType: plan.sourceType,
         sourceId: plan.sourceId,
-        date,
+        ...ctx.dayOf(key, { plan_id: plan.id }, date, rates.postedOn),
         dueDate: line.dueDate,
         effectiveDueDate: line.effectiveDueDate,
         amount: line.amount,

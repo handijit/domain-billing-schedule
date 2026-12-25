@@ -49,7 +49,10 @@ const createSchedules = (ctx: Context): SchedulesPart => {
     toSchedule(ctx.found(stores.schedule.get(id), "schedule"));
 
   /** The periods a run up to `upTo` charges for one schedule. */
-  const linesOf = (schedule: Schedule, upTo: string): ScheduleRunLine[] => {
+  const linesOf = (
+    schedule: Schedule,
+    { upTo, postedOn }: RunSchedulesInput
+  ): ScheduleRunLine[] => {
     const last =
       schedule.endsOn === null || schedule.endsOn > upTo
         ? upTo
@@ -81,7 +84,7 @@ const createSchedules = (ctx: Context): SchedulesPart => {
             period: period.period,
             periodStart: period.start,
             periodEnd: period.end,
-            date: begins,
+            ...ctx.dayOf(key, { schedule_id: schedule.id }, begins, postedOn),
             dueDate: ctx.roll(
               addDays(begins, schedule.dueOffsetDays),
               schedule.businessDay
@@ -99,6 +102,7 @@ const createSchedules = (ctx: Context): SchedulesPart => {
 
   /** The lines of a run: each active schedule's periods, in the order the schedules were made. */
   const runLines = (input: RunSchedulesInput): ScheduleRunLine[] => {
+    ctx.checkDays({ postedOn: input.postedOn });
     const only =
       input.scheduleIds === undefined ? null : new Set(input.scheduleIds);
     const exclude = new Set(input.exclude ?? []);
@@ -109,7 +113,7 @@ const createSchedules = (ctx: Context): SchedulesPart => {
         (schedule) =>
           (only === null || only.has(schedule.id)) && !exclude.has(schedule.id)
       )
-      .flatMap((schedule) => linesOf(schedule, input.upTo));
+      .flatMap((schedule) => linesOf(schedule, input));
   };
 
   const previewSchedules = (input: RunSchedulesInput): ScheduleRunLine[] =>
@@ -143,6 +147,9 @@ const createSchedules = (ctx: Context): SchedulesPart => {
               usedDays: line.usedDays,
               periodDays: line.periodDays,
               date: line.date,
+              ...(line.countsFrom === undefined
+                ? {}
+                : { countsFrom: line.countsFrom }),
               dueDate: line.dueDate,
               amount: line.amount,
               reference: line.period,

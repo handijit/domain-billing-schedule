@@ -159,6 +159,8 @@ type NewAccrual = {
   usedDays?: number | null;
   periodDays?: number | null;
   date: string;
+  /** The day the debt counts from, when it is written again on a later one. Default `date`. */
+  countsFrom?: string;
   dueDate: string;
   /** The day the ledger expects it on, when it was postponed. Default `dueDate`. */
   effectiveDueDate?: string;
@@ -232,6 +234,16 @@ type Context = {
   /** A due date moved off a holiday, or `outsideHolidayCalendar`. */
   roll: (date: string, rule: BusinessDayRule) => string;
   insertAccrual: (line: NewAccrual, rates: PostRates) => Accrual;
+  /**
+   * The day a line under a key is written on: its own, or `postedOn` when it was written before
+   * and taken back (it then counts from its own day). `owner` is the line's schedule or plan.
+   */
+  dayOf: (
+    key: string,
+    owner: { schedule_id: string } | { plan_id: string },
+    date: string,
+    postedOn: string | undefined
+  ) => { date: string; countsFrom?: string };
   accrual: (row: Row) => Accrual;
   accrualRow: (id: AccrualId) => Row;
   /** A live line posted under `key` (neither reversed nor a reversal), or undefined. */
@@ -433,6 +445,20 @@ const createContext = (
       rule !== "none" && !inHolidayCalendar(date)
         ? fail("outsideHolidayCalendar", { date: dayTr(date) })
         : rollDue(date, rule),
+    dayOf: (key, owner, date, postedOn) => {
+      if (postedOn === undefined || postedOn <= date) return { date };
+      const [[column, id]] = Object.entries(owner) as [[string, string]];
+      // By the owner's index: the key's own holds the live lines alone.
+      const before = get(
+        `SELECT 1 AS found FROM billingschedule_accrual
+         WHERE ${column} = ? AND accrual_key = ? AND reversed_by IS NOT NULL LIMIT 1`,
+        id,
+        key
+      );
+      return before === undefined
+        ? { date }
+        : { date: postedOn, countsFrom: date };
+    },
     insertAccrual: (line, rates) => {
       const account = context.account(line.accountId);
       const rate = context.rateOf(account.currency, rates);
@@ -441,6 +467,9 @@ const createContext = (
       const movement = ledger().post({
         accountId: line.accountId,
         date: line.date,
+        ...(line.countsFrom === undefined
+          ? {}
+          : { countsFrom: line.countsFrom }),
         dueDate: line.effectiveDueDate ?? line.dueDate,
         kind: line.movementKind,
         side: line.side,

@@ -6,6 +6,19 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
+### Added
+
+- `postedOn` of `runSchedules`, `previewSchedules` and `runPlans`: the day a line written before under the same key and
+  taken back since is written on again, so that a month already reported keeps its debt. Its period, its due date and
+  the debt's age stay, a day before the line's own counts as the line's, and a line written for the first time stays on
+  its own day. Without it nothing changes.
+
+### Changed
+
+- Needs `@handijitcom/domain-party` 1.23.0 (`countsFrom` of `ledger.post`).
+
 ## [1.5.1] - 2026-12-25
 
 ### Fixed
