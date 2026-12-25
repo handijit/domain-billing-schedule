@@ -6,6 +6,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-25
+
+### Fixed
+
+- An accrual is found by its key's index and a plan's instalments by theirs; each accrual written read
+  every one before it.
+
 ## [1.5.0] - 2026-12-25
 
 ### Added

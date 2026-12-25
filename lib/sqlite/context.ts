@@ -497,7 +497,8 @@ const createContext = (
       found(get<Row>(`${ACCRUAL_SELECT} WHERE id = ?`, id), "accrual"),
     byKey: (key) =>
       get<Row>(
-        `${ACCRUAL_SELECT} WHERE accrual_key = ? AND reversal_of IS NULL AND reversed_by IS NULL`,
+        `${ACCRUAL_SELECT} WHERE accrual_key = ? AND reversal_of IS NULL AND reversed_by IS NULL
+           AND deleted_at IS NULL`,
         key
       ),
     reverse: (row, reason, date, { isPostedAgain = false } = {}) => {

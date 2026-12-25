@@ -86,7 +86,7 @@ const createStandings = (ctx: Context, plans: PlanParts): Standings => {
     const settled = new Map(
       ctx
         .all<{ id: string; settled: number }>(
-          "SELECT id, settled_amount AS settled FROM billingschedule_installment WHERE plan_id = ?",
+          "SELECT id, settled_amount AS settled FROM billingschedule_installment WHERE plan_id = ? AND deleted_at IS NULL",
           plan.id
         )
         .map((row) => [row.id, row.settled])

@@ -1,6 +1,6 @@
 {
   "name": "@handijitcom/domain-billing-schedule",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Accruals and payment plans of Han Dijit programs on the party ledger: periodic charges with pro-rata first and last periods posted once per period under a unique key (a re-run writes nothing twice), payment plans with a down payment and equal or hand-set instalments (the kuruş difference on the last), their changes and postponements, late interest by days and early payment discounts, recurring charges and tasks, revenue items, attendance lines, charges by hand, reversals, a period's cancellation and the overdue lines.",
   "author": "Ahmet ilhan <ahmetilhan.dev@gmail.com>",
   "license": "MIT",
