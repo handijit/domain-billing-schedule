@@ -157,16 +157,18 @@ const createAccruals = (ctx: Context, charges: ChargeBook): AccrualsPart => {
 
   const reverseAccrual = (
     id: AccrualId,
-    reason: string | null = null
+    reason: string | null = null,
+    date?: string
   ): Accrual =>
     ctx.tx(() => {
+      ctx.checkDays({ date });
       const row = ctx.accrualRow(id);
       if (row.kind === "reversal") ctx.fail("notReversible");
       if (row.reversed_by !== null) ctx.fail("alreadyReversed");
       const why = ctx.reasonFor(row, reason);
       // Late interest and discounts go with the debt they are about.
-      charges.takeBackOf(row, why);
-      const reversal = ctx.reverse(row, why);
+      charges.takeBackOf(row, why, date);
+      const reversal = ctx.reverse(row, why, date);
       charges.settleLine(row);
       // A plan line taken back waits again: `runPlans` posts it anew on its due date.
       if (row.installment_id !== null) {

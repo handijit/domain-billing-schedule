@@ -95,8 +95,8 @@ const createAttendance = (
       }
       if (current !== undefined) {
         const why = ctx.reasonFor(current, null);
-        charges.takeBackOf(current, why);
-        ctx.reverse(current, why);
+        charges.takeBackOf(current, why, input.reversedOn);
+        ctx.reverse(current, why, input.reversedOn);
       }
       if (units === 0) return null;
       const [year, month] = period.split("-").map(Number) as [number, number];

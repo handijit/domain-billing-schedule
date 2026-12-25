@@ -274,12 +274,13 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
   its movements (the whole debt, the down payment in it), and what is paid of them is shared over
   the lines, the earliest expected first.
 - **Attendance lines:** `units × unitAmount` for one record, month and revenue item; set again
-  they are replaced, 0 takes them back. A refund is at most the record's charges of that month
+  they are replaced, 0 takes them back (on `reversedOn`, default the replaced line's own day). A refund is at most the record's charges of that month
   (of all its lines when none names a month) less its other refunds.
 - **By hand:** `accrue` takes a key, or makes `source:<type>:<id>:<period>` from a source and a
   period (with the revenue item's id after it when one is given); the same charge again returns the line, another one under the key is refused.
 - **Corrections:** `reverseAccrual` posts the opposite movement (a plan line waits again) and takes
-  back the interest and discounts of the line;
+  back the interest and discounts of the line, on the day given: what was owed on the days before
+  stays as it was. Without a day they are taken back on their own days, as if the line never was;
   `cancelPeriod` reverses a period's lines nothing was paid of (a later run charges them anew);
   `cancelPlan` reverses a plan's posted lines and cancels the rest while nothing of it is paid.
 - **Another document:** `movePlanSource` takes a plan and all its lines, paid or not, to the document

@@ -98,7 +98,7 @@ type ChargeBook = {
     date?: string
   ) => void;
   /** The same for an accrual line, by the plan line it posts or by itself. */
-  takeBackOf: (accrual: Row, reason: string) => void;
+  takeBackOf: (accrual: Row, reason: string, date?: string) => void;
   /** Marks the charge a reversed accrual line posted, if it posted one. */
   settleLine: (accrual: Row) => void;
 };
@@ -650,10 +650,10 @@ const createCharges = (
     reverseCharges,
     isPaid,
     takeBack,
-    takeBackOf: (accrual, reason) => {
+    takeBackOf: (accrual, reason, date) => {
       if (accrual.installment_id === null)
-        takeBack(ACCRUAL_SOURCE_TYPE, accrual.id as string, reason);
-      else takeBack(LINE_TYPE, accrual.installment_id as string, reason);
+        takeBack(ACCRUAL_SOURCE_TYPE, accrual.id as string, reason, date);
+      else takeBack(LINE_TYPE, accrual.installment_id as string, reason, date);
     },
     // Interest taken back by its line was forgiven: the next run does not charge it again.
     settleLine: (accrual) => {

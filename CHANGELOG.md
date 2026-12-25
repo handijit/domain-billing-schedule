@@ -6,6 +6,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-25
+
+### Added
+
+- `reverseAccrual(id, reason, date)` and `setAttendanceLine({ …, reversedOn })`: the day a line and the late interest
+  and discounts on it are taken back on, so that a month already reported keeps its debt. A day before a line's own
+  counts as the line's; without one they stay on the lines' own days, as before.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

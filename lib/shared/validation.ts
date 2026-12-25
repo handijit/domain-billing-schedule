@@ -535,6 +535,7 @@ const validateAttendanceLineInput = (
   check.amount("unitAmount", input.unitAmount);
   check.date("date", input.date);
   check.date("dueDate", input.dueDate, false);
+  check.date("reversedOn", input.reversedOn, false);
   check.rate("rate", input.rate);
   check.date("rateDate", input.rateDate, false);
   check.text("description", input.description, 500);

@@ -4,6 +4,7 @@ import { createDataContext, migrateDataTables } from "@handijitcom/data/sqlite";
 import type { DataContext } from "@handijitcom/data/sqlite";
 import { asKurus, asRate6 } from "@handijitcom/decimal";
 import type { Kurus, Rate6 } from "@handijitcom/decimal";
+import { openItemsOnSql } from "@handijitcom/domain-party";
 import type { AccountId } from "@handijitcom/domain-party";
 import {
   createPartyStore,
@@ -104,6 +105,15 @@ const setup = (
   };
 };
 
+/** What was open at the end of a day, as `@handijitcom/domain-party` reads a past day. */
+const openOn = ({ db }: { db: DatabaseSync }, day: string) =>
+  db
+    .prepare(
+      `SELECT account_id, side, open_amount FROM ${openItemsOnSql("?")} ORDER BY date, movement_id`
+    )
+    .all(day)
+    .map((row) => ({ ...row }));
+
 /** Lira as kuruş: 1.234,56 → 123456. */
 const tl = (lira: number): Kurus => asKurus(Math.round(lira * 100));
 
@@ -143,4 +153,4 @@ const refused = (
   );
 };
 
-export { MISSING, monthly, NOW, openDb, rate, refused, setup, tl };
+export { MISSING, monthly, NOW, openDb, openOn, rate, refused, setup, tl };

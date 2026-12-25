@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { AttendanceLineInput } from "../../lib/index";
-import { MISSING, rate, refused, setup, tl } from "../support/billing";
+import { MISSING, openOn, rate, refused, setup, tl } from "../support/billing";
 
 const SOURCE = { sourceType: "test.enrolment", sourceId: "e1" };
 
@@ -128,5 +128,29 @@ describe("attendance lines", () => {
     const foreign = { ...charge, accountId: usd, period: "2026-12" };
     refused(() => set(foreign), "rateRequired");
     expect(set({ ...foreign, rate: rate(40) })?.currency).toBe("USD");
+  });
+
+  test("a line replaced on a later day stands until that day", () => {
+    const base = world();
+    const { ali, set } = base;
+    const charge = { kind: "charge" } as const;
+    set(charge);
+    const owed = (amount: number) => [
+      { account_id: ali, side: "debit", open_amount: tl(amount) },
+    ];
+    refused(() => set({ ...charge, units: 5, reversedOn: "x" }), "invalid");
+    set({
+      ...charge,
+      units: 5,
+      date: "2026-12-15",
+      reversedOn: "2026-12-15",
+    });
+    expect(openOn(base, "2026-11-30")).toEqual(owed(300));
+    expect(openOn(base, "2026-12-14")).toEqual(owed(300));
+    expect(openOn(base, "2026-12-15")).toEqual(owed(500));
+    // Taken back without a day: as if the second line never was.
+    set({ ...charge, units: 0 });
+    expect(openOn(base, "2026-12-14")).toEqual(owed(300));
+    expect(openOn(base, "2026-12-15")).toEqual([]);
   });
 });

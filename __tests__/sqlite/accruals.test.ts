@@ -2,7 +2,15 @@ import type { AccountId } from "@handijitcom/domain-party";
 import { describe, expect, test } from "vitest";
 
 import type { AccrualId } from "../../lib/index";
-import { MISSING, monthly, rate, refused, setup, tl } from "../support/billing";
+import {
+  MISSING,
+  monthly,
+  openOn,
+  rate,
+  refused,
+  setup,
+  tl,
+} from "../support/billing";
 
 const free0 = (accountId: AccountId) => ({
   accountId,
@@ -122,6 +130,66 @@ describe("lines by hand and their reversal", () => {
       "NOT_FOUND"
     );
     expect(events).toEqual(["accrual.posted", "accrual.reversed"]);
+  });
+
+  test("a line taken back on a later day is still owed at the month's end", () => {
+    const base = setup();
+    const { service, ali } = base;
+    const line = service.accrue({
+      accountId: ali,
+      amount: tl(3_100),
+      date: "2026-01-05",
+    });
+    const before = openOn(base, "2026-01-31");
+    expect(before).toEqual([
+      { account_id: ali, side: "debit", open_amount: tl(3_100) },
+    ]);
+    refused(
+      () => service.reverseAccrual(line.id, null, "20.02.2026"),
+      "invalid"
+    );
+    const reversal = service.reverseAccrual(line.id, null, "2026-02-20");
+    expect(reversal.date).toBe("2026-02-20");
+    expect(openOn(base, "2026-01-31")).toEqual(before);
+    expect(openOn(base, "2026-02-19")).toEqual(before);
+    expect(openOn(base, "2026-02-20")).toEqual([]);
+  });
+
+  test("the interest on the line goes back on the same day", () => {
+    const base = setup();
+    const { service, ali } = base;
+    service.saveLateRule({
+      name: "Genel",
+      isGeneral: true,
+      ratePct: 300 as never,
+      startsOn: "2026-01-01",
+    });
+    const line = service.accrue({
+      accountId: ali,
+      amount: tl(100),
+      date: "2026-01-05",
+    });
+    expect(service.applyLateCharges({ asOf: "2026-02-04" })).toHaveLength(1);
+    const before = openOn(base, "2026-02-10");
+    expect(before).toHaveLength(2);
+    service.reverseAccrual(line.id, "Yanlış", "2026-02-20");
+    expect(openOn(base, "2026-02-10")).toEqual(before);
+    expect(openOn(base, "2026-02-20")).toEqual([]);
+  });
+
+  test("without a day, or with one before the line's own, it goes back on the line's day", () => {
+    for (const day of [undefined, "2025-12-31"]) {
+      const base = setup();
+      const line = base.service.accrue({
+        accountId: base.ali,
+        amount: tl(10),
+        date: "2026-01-05",
+      });
+      expect(base.service.reverseAccrual(line.id, null, day).date).toBe(
+        "2026-01-05"
+      );
+      expect(openOn(base, "2026-01-31")).toEqual([]);
+    }
   });
 });
 

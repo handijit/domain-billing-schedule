@@ -629,6 +629,11 @@ type AttendanceLineInput = {
   date: string;
   /** Default `date`. */
   dueDate?: string;
+  /**
+   * The day the line it replaces is taken back on; default (and never before) that line's own.
+   * The new line is written on `date`.
+   */
+  reversedOn?: string;
   revenueItemId?: RevenueItemId | null;
   rate?: Rate6;
   rateDate?: string | null;
@@ -727,7 +732,15 @@ type BillingScheduleApi = {
     input: PlanSourceInput
   ) => PlanDetail;
   accrue: (input: AccrualInput) => Accrual;
-  reverseAccrual: (id: AccrualId, reason?: string | null) => Accrual;
+  /**
+   * Posts the opposite of a line and of the interest and discounts on it. `date` is the day they
+   * are taken back on, never before a line's own; default each line's own, as if it never was.
+   */
+  reverseAccrual: (
+    id: AccrualId,
+    reason?: string | null,
+    date?: string
+  ) => Accrual;
   runSchedules: (input: RunSchedulesInput) => RunResult;
   runPlans: (input: RunPlansInput) => RunResult;
   runRecurring: (input: RunRecurringInput) => RunResult;
