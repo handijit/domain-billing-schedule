@@ -264,8 +264,10 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
   (`party_movement.part_id` marks it).
 - **Postponement:** the record keeps its due date; `effectiveDueDate` is the day it is expected on.
   Only to a later day, only while something is open; undone, the day before it is back.
-- **Plan change:** a paid line stays, a part-paid one stays by what was paid, the rest plus
-  `difference` goes to new lines. A posted line changes by a reversal and a new posting on the
+- **Plan change:** a paid line stays, and so does an open one asked for again with the day it is expected
+  on and its open amount: neither is written. Any other part-paid line stays by what was paid, the rest
+  plus `difference` goes to new lines. One on the day of a line it replaces is as old as that line (its
+  debt counts from the same day), with its number when nothing of it was paid. A posted line changes by a reversal and a new posting on the
   change's day (never before the line's own), its payments matched again: the days before the change
   stay as they were, a locked period among them. The latest change is undone while its new lines are
   unpaid. Post the document of a financing charge after the change, and take it back after the

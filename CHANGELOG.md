@@ -6,6 +6,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `changePlan` writes only what changes. An open line asked for with the day it is expected on and its open amount stays
+  the same record: its id, number, debt, payment day and lateness. `previewPlanChange` lists it under `kept`, not
+  `lines`. A line of another amount on that day takes the number of the line it replaces, and its debt counts from that
+  line's day, so it stays late.
+- `undoPlanChange` leaves those lines alone too, also when they were paid or posted since; a line it brings back is as
+  old as it was. Two changes one after the other can be taken back one by one.
+
 ## [1.6.0] - 2026-12-25
 
 ### Added

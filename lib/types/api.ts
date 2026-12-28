@@ -532,7 +532,11 @@ type PostponementQuery = {
   includePast?: boolean;
 };
 
-/** What `changePlan` and `previewPlanChange` take: the unpaid part laid out anew. */
+/**
+ * What `changePlan` and `previewPlanChange` take: the unpaid part laid out anew. The lines asked for
+ * add up to all that is unpaid (and `difference`); one with the day an open line is expected on and
+ * its open amount is that line, left as it is.
+ */
 type PlanChangeInput = Pick<
   PlanInput,
   "count" | "firstDue" | "rule" | "dates" | "lines" | "method"
@@ -550,10 +554,11 @@ type PlanChangeInput = Pick<
 type PlanChangePreview = {
   /** What is unpaid of the plan. */
   carried: Kurus;
-  /** What the new lines add up to: `carried + difference`. */
+  /** What is open of the plan after the change: `carried + difference`. */
   total: Kurus;
-  /** The lines that stay, each by what was paid of it. */
+  /** The lines that stay: one left as it is whole, any other by what was paid of it. */
   kept: Installment[];
+  /** The lines written. */
   lines: PlanLine[];
 };
 
@@ -778,7 +783,8 @@ type BillingScheduleApi = {
   undoPostponement: (id: PostponementId, version: number) => void;
   /**
    * Lays the unpaid part of a plan out anew: a paid line stays as it is, a part-paid one stays
-   * by what was paid, the rest goes to the new lines. Everything is written on the change's day:
+   * by what was paid, the rest goes to the new lines. An open line asked for as it is, by its day
+   * and its open amount, is not written at all. Everything else is written on the change's day:
    * what the account owed on the days before stays as it was.
    */
   changePlan: (

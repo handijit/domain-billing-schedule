@@ -58,8 +58,14 @@ type PlanParts = {
     plan: Plan,
     line: Installment,
     date: string,
-    rates: PostRates & { postedOn?: string }
+    rates: PostRates & {
+      postedOn?: string;
+      /** The day the debt counts from, when the line takes the place of one posted before. */
+      countsFrom?: string;
+    }
   ) => Accrual | null;
+  /** The day a posted line's debt counts from: its age, whatever day it was written on. */
+  startOf: (posted: Row) => string;
   /** Posts a line again on a day, as `posted` (its accrual, reversed by now) had the rest. */
   postAgain: (
     plan: Plan,
@@ -152,6 +158,15 @@ const createPlanParts = (ctx: Context): PlanParts => {
     });
   };
 
+  const startOf: PlanParts["startOf"] = (posted) => {
+    const movement = ctx.ledger().get(posted.party_movement_id as MovementId);
+    return movement?.countsFrom ?? (posted.date as string);
+  };
+
+  /** Written on `date`, as old as the line it stands for. */
+  const agedFrom = (date: string, start: string | undefined) =>
+    start === undefined || start >= date ? {} : { countsFrom: start };
+
   const postOrCancel: PlanParts["postOrCancel"] = (plan, line, date, rates) => {
     if (line.amount === 0) {
       stores.installment.update(line.id, line.version, { status: "cancelled" });
@@ -171,6 +186,7 @@ const createPlanParts = (ctx: Context): PlanParts => {
         sourceType: plan.sourceType,
         sourceId: plan.sourceId,
         ...ctx.dayOf(key, { plan_id: plan.id }, date, rates.postedOn),
+        ...agedFrom(date, rates.countsFrom),
         dueDate: line.dueDate,
         effectiveDueDate: line.effectiveDueDate,
         amount: line.amount,
@@ -188,8 +204,10 @@ const createPlanParts = (ctx: Context): PlanParts => {
     line,
     posted,
     amount,
-    date
+    given
   ) => {
+    const own = posted.date as string;
+    const date = given < own ? own : given;
     const accrual = ctx.insertAccrual(
       {
         accountId: posted.account_id as AccountId,
@@ -202,7 +220,8 @@ const createPlanParts = (ctx: Context): PlanParts => {
         revenueItemId: posted.revenue_item_id as RevenueItemId | null,
         sourceType: posted.source_type as string | null,
         sourceId: posted.source_id as string | null,
-        date: date < (posted.date as string) ? (posted.date as string) : date,
+        date,
+        ...agedFrom(date, startOf(posted)),
         dueDate: line.dueDate,
         effectiveDueDate: line.effectiveDueDate,
         amount,
@@ -247,6 +266,7 @@ const createPlanParts = (ctx: Context): PlanParts => {
     },
     linesFor,
     describe,
+    startOf,
     postOrCancel,
     postAgain,
     repost,

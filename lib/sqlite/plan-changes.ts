@@ -29,7 +29,9 @@ import { toPlanChange } from "./rows";
 import type { Standings } from "./standing";
 
 // Plan changes (plan değişikliği): what is unpaid of a plan laid out anew. A paid line stays as
-// it is, a part-paid one stays by what was paid, the rest goes to new lines; the plan before and
+// it is, and so does an open one whose day and open amount are asked for again: neither is
+// written. Any other part-paid line stays by what was paid, the rest goes to new lines, one on
+// the day of a line it replaces being as old as that line; the plan before and
 // after is kept with the reason, and the latest change can be taken back while its new lines
 // are unpaid. A posted line is never edited: it is reversed and posted anew on the change's day,
 // its payments matched to it again, so the days before the change stay as they were read (and may
@@ -48,7 +50,43 @@ type Prepared = {
   standing: InstallmentStanding[];
   carried: Kurus;
   target: Kurus;
-  lines: PlanLine[];
+  /** The open lines the change asks for as they are. */
+  untouched: ReadonlySet<InstallmentId>;
+  /** The lines to write, each with the open line of its day it takes the place of. */
+  lines: { line: PlanLine; replaces: InstallmentStanding | null }[];
+};
+
+/**
+ * The lines asked for beside the open ones: a line of the same day and open amount is the same
+ * line; what is left is paired by the day alone.
+ */
+const pairLines = (
+  asked: readonly PlanLine[],
+  open: readonly InstallmentStanding[],
+  canStay: (line: InstallmentStanding) => boolean
+): Pick<Prepared, "untouched" | "lines"> => {
+  const untouched = new Set<InstallmentId>();
+  const rest = asked.filter((line) => {
+    const same = open.find(
+      (old) =>
+        !untouched.has(old.id) &&
+        old.effectiveDueDate === line.dueDate &&
+        old.open === line.amount &&
+        canStay(old)
+    );
+    if (same !== undefined) untouched.add(same.id);
+    return same === undefined;
+  });
+  const left = open.filter((old) => !untouched.has(old.id));
+  const lines = rest.map((line) => {
+    const at = left.findIndex((old) => old.effectiveDueDate === line.dueDate);
+    return {
+      line,
+      replaces:
+        at === -1 ? null : (left.splice(at, 1)[0] as InstallmentStanding),
+    };
+  });
+  return { untouched, lines };
 };
 
 const createPlanChanges = (
@@ -69,32 +107,48 @@ const createPlanChanges = (
     const target = asKurus(carried + (input.difference ?? 0));
     if (target === 0 && standing.every((line) => line.paid === 0))
       ctx.fail("planWouldBeEmpty");
+    const asked =
+      target === 0
+        ? []
+        : plans.linesFor({
+            ...input,
+            total: target,
+            downPayment: asKurus(0),
+            businessDay: plan.businessDay,
+          });
     return {
       plan,
       standing,
       carried,
       target,
-      lines:
-        target === 0
-          ? []
-          : plans.linesFor({
-              ...input,
-              total: target,
-              downPayment: asKurus(0),
-              businessDay: plan.businessDay,
-            }),
+      ...pairLines(
+        asked,
+        standing.filter((line) => line.open > 0),
+        // A line taken back by hand is posted by the change, as a new one.
+        (line) => line.accrualId !== null || plan.accrue !== "on_create"
+      ),
     };
   };
 
   const previewPlanChange = (input: PlanChangeInput): PlanChangePreview => {
-    const { plan, standing, carried, target, lines } = prepare(input);
-    const paid = new Map(standing.map((line) => [line.id, line.paid]));
-    // A line that stays does so by what was paid of it.
+    const { plan, standing, carried, target, untouched, lines } =
+      prepare(input);
+    const paid = new Map(
+      standing.map((line) => [
+        line.id,
+        untouched.has(line.id) ? line.amount : line.paid,
+      ])
+    );
     const kept = plans
       .installmentsOf(plan.id)
       .map((line) => ({ ...line, amount: paid.get(line.id) ?? asKurus(0) }))
       .filter((line) => line.amount > 0);
-    return { carried, total: target, kept, lines };
+    return {
+      carried,
+      total: target,
+      kept,
+      lines: lines.map(({ line }) => line),
+    };
   };
 
   const snapshotOf = (id: PlanId): PlanSnapshot => {
@@ -134,12 +188,13 @@ const createPlanChanges = (
     input: PlanChangeInput & RateOptions & { version: number; reason: string }
   ): PlanChange =>
     ctx.tx(() => {
-      const { plan, standing, carried, target, lines } = prepare(input);
+      const { plan, standing, carried, target, untouched, lines } =
+        prepare(input);
       const before = snapshotOf(plan.id);
       const why = fillText(texts.descriptions.planChanged, { name: plan.name });
       standings.pin(plan);
       for (const line of standing) {
-        if (line.open === 0) continue;
+        if (line.open === 0 || untouched.has(line.id)) continue;
         // `pin` may have written the line: its version is read again.
         const current = plans.installmentOf(
           stores.installment.require(line.id)
@@ -151,10 +206,17 @@ const createPlanChanges = (
           stores.installment.remove(line.id, current.version);
         }
       }
-      const kept = plans.installmentsOf(plan.id);
-      let seq = kept.reduce((last, line) => Math.max(last, line.seq), 0);
-      for (const line of lines) {
-        seq += 1;
+      // A line in the place of one taken out has its number too, the others come after the last.
+      const numbers = lines.map(({ replaces }) =>
+        replaces?.paid === 0 ? replaces.seq : null
+      );
+      let last = Math.max(
+        0,
+        ...plans.installmentsOf(plan.id).map((line) => line.seq),
+        ...numbers.map((seq) => seq ?? 0)
+      );
+      for (const [at, { line, replaces }] of lines.entries()) {
+        const seq = numbers[at] ?? (last += 1);
         const added = plans.installmentOf(
           stores.installment.insert({
             plan_id: plan.id,
@@ -168,7 +230,14 @@ const createPlanChanges = (
           })
         );
         if (plan.accrue === "on_create")
-          plans.postOrCancel(plan, added, input.date, input);
+          plans.postOrCancel(plan, added, input.date, {
+            ...input,
+            ...(replaces === null || replaces.accrualId === null
+              ? {}
+              : {
+                  countsFrom: plans.startOf(ctx.accrualRow(replaces.accrualId)),
+                }),
+          });
       }
       const all = plans.installmentsOf(plan.id);
       stores.plan.update(plan.id, input.version, {
@@ -179,14 +248,14 @@ const createPlanChanges = (
         count: all.filter((line) => line.kind === "installment").length,
         method: "manual",
       });
-      const last = ctx.get<{ no: number | null }>(
+      const latest = ctx.get<{ no: number | null }>(
         "SELECT max(change_no) AS no FROM billingschedule_plan_change WHERE plan_id = ?",
         plan.id
       ) as { no: number | null };
       const change = toPlanChange(
         stores.planChange.insert({
           plan_id: plan.id,
-          change_no: (last.no ?? 0) + 1,
+          change_no: (latest.no ?? 0) + 1,
           date: input.date,
           reason: input.reason.trim(),
           carried,
@@ -224,7 +293,8 @@ const createPlanChanges = (
         reason ??
         fillText(texts.descriptions.changeUndone, { name: plan.name });
 
-      // The lines the change left are all still there, the kept ones as it posted them.
+      // The lines the change left are all still there, the kept ones posted as it left them (a
+      // line put back by the undoing of a later change is posted anew, and stands).
       const now = new Map(
         plans.installmentsOf(plan.id).map((line) => [line.id, line])
       );
@@ -232,7 +302,9 @@ const createPlanChanges = (
         const current = now.get(line.id);
         return (
           current?.amount !== line.amount ||
-          (old.has(line.id) && current.accrualId !== line.accrualId)
+          (old.has(line.id) &&
+            line.accrualId !== null &&
+            current.accrualId === null)
         );
       });
       if (moved || now.size !== after.lines.length) ctx.fail("planMoved");
