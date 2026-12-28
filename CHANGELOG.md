@@ -6,6 +6,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
 ### Added
 
 - `cancelPeriod` takes `date`, the day its lines are taken back on.
