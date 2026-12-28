@@ -6,6 +6,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-28
+
 ### Changed
 
 - `changePlan` writes only what changes. An open line asked for with the day it is expected on and its open amount stays
