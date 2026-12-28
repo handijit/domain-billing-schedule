@@ -177,19 +177,29 @@ describe("lines by hand and their reversal", () => {
     expect(openOn(base, "2026-02-20")).toEqual([]);
   });
 
-  test("without a day, or with one before the line's own, it goes back on the line's day", () => {
-    for (const day of [undefined, "2025-12-31"]) {
+  test("without a day it goes back today, with one before the line's own on the line's day", () => {
+    for (const [day, on, open] of [
+      [undefined, "2026-11-12", 1],
+      ["2025-12-31", "2026-01-05", 0],
+    ] as const) {
       const base = setup();
       const line = base.service.accrue({
         accountId: base.ali,
         amount: tl(10),
         date: "2026-01-05",
       });
-      expect(base.service.reverseAccrual(line.id, null, day).date).toBe(
-        "2026-01-05"
-      );
-      expect(openOn(base, "2026-01-31")).toEqual([]);
+      expect(base.service.reverseAccrual(line.id, null, day).date).toBe(on);
+      expect(openOn(base, "2026-01-31")).toHaveLength(open);
+      expect(openOn(base, "2026-11-12")).toEqual([]);
     }
+    // A line of a day to come has no earlier day to go back on.
+    const { service, ali } = setup();
+    const ahead = service.accrue({
+      accountId: ali,
+      amount: tl(10),
+      date: "2027-01-05",
+    });
+    expect(service.reverseAccrual(ahead.id).date).toBe("2027-01-05");
   });
 });
 

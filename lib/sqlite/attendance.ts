@@ -95,8 +95,10 @@ const createAttendance = (
       }
       if (current !== undefined) {
         const why = ctx.reasonFor(current, null);
-        charges.takeBackOf(current, why, input.reversedOn);
-        ctx.reverse(current, why, input.reversedOn);
+        // The new line stands on `date`, in the month it corrects: the old one leaves that month too.
+        const day = input.reversedOn ?? (current.date as string);
+        charges.takeBackOf(current, why, day);
+        ctx.reverse(current, why, day);
       }
       if (units === 0) return null;
       const [year, month] = period.split("-").map(Number) as [number, number];

@@ -220,8 +220,8 @@ const createAccruals = (ctx: Context, charges: ChargeBook): AccrualsPart => {
           continue;
         }
         const why = ctx.reasonFor(row, input.reason);
-        charges.takeBackOf(row, why);
-        result.reversed.push(ctx.reverse(row, why));
+        charges.takeBackOf(row, why, input.date);
+        result.reversed.push(ctx.reverse(row, why, input.date));
         charges.settleLine(row);
       }
       return result;

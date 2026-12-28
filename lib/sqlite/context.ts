@@ -250,7 +250,8 @@ type Context = {
   byKey: (key: string) => Row | undefined;
   /**
    * Reverses a line: a reversal row and the party ledger's reversal, in this transaction. `date`:
-   * the day it is taken back on, never before the line's own; default the line's own. What had paid
+   * the day it is taken back on, never before the line's own; default today, so that a statement
+   * up to a day already past reads the same afterwards. What had paid
    * it goes on to the account's next debt; `isPostedAgain` leaves it for the caller to match.
    */
   reverse: (
@@ -532,7 +533,8 @@ const createContext = (
       ),
     reverse: (row, reason, date, { isPostedAgain = false } = {}) => {
       const posted = row.date as string;
-      const day = date === undefined || date < posted ? posted : date;
+      const given = date ?? context.today();
+      const day = given < posted ? posted : given;
       const movement = ledger().reverse(row.party_movement_id as MovementId, {
         reason,
         date: day,

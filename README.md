@@ -282,7 +282,7 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
   period (with the revenue item's id after it when one is given); the same charge again returns the line, another one under the key is refused.
 - **Corrections:** `reverseAccrual` posts the opposite movement (a plan line waits again) and takes
   back the interest and discounts of the line, on the day given: what was owed on the days before
-  stays as it was. Without a day they are taken back on their own days, as if the line never was.
+  stays as it was. Without a day they are taken back today: a statement up to a day already past stays as it was read.
   `runSchedules` and `runPlans` write a line taken back again on `postedOn` (its period, due date and
   age stay; a line written for the first time stays on its own day);
   `cancelPeriod` reverses a period's lines nothing was paid of (a later run charges them anew);

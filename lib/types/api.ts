@@ -222,6 +222,8 @@ type CancelPeriodInput = {
   /** Default `periodic`; plan lines are never taken (`cancelPlan` does that). */
   kinds?: readonly ("periodic" | "manual" | "recurring")[];
   reason?: string | null;
+  /** The day the lines are taken back on, never before a line's own. Default today. */
+  date?: string;
 };
 
 /** What `cancelPeriod` did. */
@@ -491,8 +493,8 @@ type ReverseChargesInput = {
   waive?: boolean;
   reason?: string | null;
   /**
-   * The day the reversals are written on, when the charge's own day is closed by now; a day before
-   * a line's own counts as the line's. Default: each line's own day.
+   * The day the reversals are written on; a day before a line's own counts as the line's. Default
+   * today.
    */
   date?: string;
 };
@@ -730,7 +732,7 @@ type BillingScheduleApi = {
   /**
    * Cancels a plan nothing was paid of: its posted lines are reversed, its waiting lines
    * cancelled. A plan with a paid line is refused (`planPaid`); its lines are reversed one by one.
-   * `date` is the day the lines are taken back on; default each line's own.
+   * `date` is the day the lines are taken back on, never before a line's own; default today.
    */
   cancelPlan: (
     id: PlanId,
@@ -754,7 +756,7 @@ type BillingScheduleApi = {
   accrue: (input: AccrualInput) => Accrual;
   /**
    * Posts the opposite of a line and of the interest and discounts on it. `date` is the day they
-   * are taken back on, never before a line's own; default each line's own, as if it never was.
+   * are taken back on, never before a line's own; default today.
    */
   reverseAccrual: (
     id: AccrualId,

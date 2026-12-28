@@ -783,7 +783,8 @@ describe("the early payment discount", () => {
       const { reversedBy } = service.getAccrual(accrualId as never);
       return service.getAccrual(reversedBy as never).date;
     };
-    expect(taken()).toBe("2026-01-20");
+    // Without a day, today.
+    expect(taken()).toBe("2026-11-12");
     expect(taken("2026-02-11")).toBe("2026-02-11");
     expect(taken("2026-01-05")).toBe("2026-01-20");
     refused(

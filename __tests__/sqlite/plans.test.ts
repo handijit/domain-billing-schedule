@@ -256,6 +256,46 @@ describe("payment plans", () => {
     refused(() => service.getPlan(MISSING as PlanId), "notFound");
   });
 
+  // Guard: without a day the reversals went to the lines' own days, and a statement up to a day
+  // already past read otherwise after the cancellation.
+  test("what was owed on a past day is the same after a cancellation without a day", () => {
+    const { service, ali, db } = setup();
+    const owed = (day: string) =>
+      db
+        .prepare(
+          `SELECT SUM(CASE side WHEN 'debit' THEN amount ELSE -amount END) AS owed
+             FROM party_movement WHERE account_id = ? AND date <= ?`
+        )
+        .get(ali, day)?.["owed"];
+    const line = (period: string) =>
+      service.accrue({
+        accountId: ali,
+        date: `${period}-01`,
+        period,
+        amount: tl(50),
+      });
+    const plan = service.createPlan({
+      accountId: ali,
+      name: "Plan",
+      date: "2026-10-01",
+      total: tl(300),
+      count: 3,
+      firstDue: "2026-10-01",
+    });
+    const single = line("2026-10");
+    line("2026-09");
+    const before = owed("2026-10-31");
+    expect(before).toBe(tl(400));
+    const { reversed } = service.cancelPlan(plan.id, plan.version);
+    service.reverseAccrual(single.id);
+    service.cancelPeriod({ period: "2026-09", kinds: ["manual"] });
+    expect(owed("2026-10-31")).toBe(before);
+    expect(new Set(reversed.map(({ date }) => date))).toEqual(
+      new Set(["2026-11-12"])
+    );
+    expect(owed("2027-12-31")).toBe(0);
+  });
+
   test("an unknown account is refused", () => {
     const { service } = setup();
     refused(

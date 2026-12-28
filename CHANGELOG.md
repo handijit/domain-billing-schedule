@@ -6,6 +6,17 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `cancelPeriod` takes `date`, the day its lines are taken back on.
+
+### Fixed
+
+- `cancelPlan`, `reverseAccrual`, `reverseCharges` and `cancelPeriod` called without a day write their reversals today, never
+  before a line's own day. They were written on each line's own day, so the balance a past statement carried over changed.
+  The attendance charge that replaces another one still takes the old one back on its own day, as the new one stands in
+  the same month.
+
 ## [1.7.0] - 2026-12-28
 
 ### Changed

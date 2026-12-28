@@ -562,6 +562,7 @@ const validateCancelPeriodInput = (
     ]);
   });
   check.text("reason", input.reason, 500);
+  check.date("date", input.date, false);
   return check.errors;
 };
 
