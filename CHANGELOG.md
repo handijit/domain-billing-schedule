@@ -6,6 +6,21 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-30
+
+### Fixed
+
+- Late interest and the early discount count from the payment day the party ledger was told last (`setDue`), then from
+  the postponement, then from the due date. A day set on the ledger alone was not heard, and interest ran from the
+  first day. Interest of a debt due in parts runs on what is open of each part from the part's own day; its line in
+  `previewLateCharges` is of the oldest part charged, `open` of every part that is past its day. Its early discount
+  counts from the postponement or the due date as before. Charges already posted stay as they are.
+
+### Changed
+
+- The size budget of `/sqlite` is 34.3 kB; it measures 33.94 kB with the ledger's payment day and the interest of a debt
+  due in parts.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

@@ -49,6 +49,142 @@ const world = (rule: Partial<LateRuleInput> = {}) => {
   return { ...base, events, debts, general, charge, invoice };
 };
 
+describe("the day the party ledger was told", () => {
+  /** A debt of 1.200 from 1 January, due that day, at 3 % a month. */
+  const told = () => {
+    const base = world();
+    const { id, partyMovementId: movementId } = base.service.accrue({
+      accountId: base.ali,
+      amount: tl(1_200),
+      date: "2026-01-01",
+      reference: "Aidat",
+    });
+    const late = (asOf: string) =>
+      base.service
+        .previewLateCharges({ asOf })
+        .map(({ amount, daysLate, dueDate, open }) => [
+          dueDate,
+          daysLate,
+          open,
+          amount,
+        ]);
+    const setDue = (dueOn: string | null) =>
+      base.party.ledger.setDue({ movementId, dueOn });
+    return { ...base, id, movementId, late, setDue };
+  };
+
+  test("is what interest counts from: nothing before it, its own days after it", () => {
+    const { late, setDue } = told();
+    expect(late("2026-01-31")).toEqual([["2026-01-01", 30, 120_000, 3_600]]);
+    setDue("2026-03-01");
+    expect(late("2026-01-31")).toEqual([]);
+    expect(late("2026-03-01")).toEqual([]);
+    expect(late("2026-03-11")).toEqual([["2026-03-01", 10, 120_000, 1_200]]);
+    setDue(null);
+    expect(late("2026-01-31")).toEqual([["2026-01-01", 30, 120_000, 3_600]]);
+  });
+
+  test("stands before the postponement, which tells it its own day and takes it back", () => {
+    const { service, id, late, setDue } = told();
+    const { id: postponed, version } = service.postpone({
+      sourceType: "billingschedule.accrual",
+      sourceId: id,
+      dueDate: "2026-02-01",
+      reason: "Hastalık",
+    });
+    expect(late("2026-02-11")).toEqual([["2026-02-01", 10, 120_000, 1_200]]);
+    setDue("2026-02-06");
+    expect(late("2026-02-11")).toEqual([["2026-02-06", 5, 120_000, 600]]);
+    service.undoPostponement(postponed, version);
+    expect(late("2026-01-31")).toEqual([["2026-01-01", 30, 120_000, 3_600]]);
+  });
+
+  test("leaves what was charged as it is, and charges each day after it once", () => {
+    const { service, charge, late, setDue } = told();
+    expect(charge("2026-01-31")).toEqual([3_600]);
+    setDue("2026-03-01");
+    expect(charge("2026-02-15")).toEqual([]);
+    expect(late("2026-03-11")).toEqual([["2026-03-01", 10, 120_000, 1_200]]);
+    expect(charge("2026-03-11")).toEqual([1_200]);
+    expect(charge("2026-03-11")).toEqual([]);
+    expect(
+      service.listCharges().map(({ amount, status }) => [amount, status])
+    ).toEqual([
+      [3_600, "active"],
+      [1_200, "active"],
+    ]);
+  });
+
+  test("of a debt due in parts is each part's own, on what is open of it", () => {
+    const { party, ali, collect, charge, late, movementId } = told();
+    party.ledger.setDue({
+      movementId,
+      parts: [
+        { dueOn: "2026-02-01", amount: tl(400) },
+        { dueOn: "2026-03-01", amount: tl(400) },
+        { dueOn: "2026-05-01", amount: tl(400) },
+      ],
+    });
+    expect(late("2026-02-01")).toEqual([]);
+    expect(late("2026-02-11")).toEqual([["2026-02-01", 10, 40_000, 400]]);
+    // The first is closed ten days late, and 100 of the second in its time.
+    collect(ali, tl(500), "2026-02-11");
+    expect(late("2026-03-01")).toEqual([["2026-02-01", 28, 0, 400]]);
+    // 400 of the first, and 300 × 3 % × 10 ÷ 30 of the second.
+    expect(late("2026-03-11")).toEqual([["2026-02-01", 38, 30_000, 700]]);
+    expect(charge("2026-03-11")).toEqual([700]);
+    expect(charge("2026-03-21")).toEqual([300]);
+  });
+
+  test("of parts paid in their time leaves the late one to say since when", () => {
+    const { party, ali, collect, late, movementId } = told();
+    party.ledger.setDue({
+      movementId,
+      parts: [
+        { dueOn: "2026-02-01", amount: tl(400) },
+        { dueOn: "2026-03-01", amount: tl(800) },
+      ],
+    });
+    collect(ali, tl(400), "2026-01-15");
+    expect(late("2026-03-01")).toEqual([]);
+    expect(late("2026-03-11")).toEqual([["2026-03-01", 10, 80_000, 800]]);
+  });
+
+  test("is heard for another module's debt, and moves its early discount", () => {
+    const { service, party, ali, invoice, movementId } = told();
+    party.ledger.setDue({ movementId, dueOn: "2027-01-01" });
+    const { id } = invoice(1_000, "2026-01-01", "2026-01-10");
+    party.ledger.setDue({ movementId: id, dueOn: "2026-02-10" });
+    const due = (asOf: string) =>
+      service
+        .previewLateCharges({ asOf, scope: "account", accountId: ali })
+        .map(({ amount, dueDate }) => [dueDate, amount]);
+    expect(due("2026-02-10")).toEqual([]);
+    expect(due("2026-02-20")).toEqual([["2026-02-10", 1_000]]);
+    const [rule] = service.listLateRules();
+    service.saveLateRule({
+      ...(rule as NonNullable<typeof rule>),
+      earlyPct: pct(2),
+      earlyMinDays: 5,
+    });
+    expect(
+      service
+        .previewEarlyDiscounts({
+          accountId: ali,
+          paidOn: "2026-02-05",
+          scope: "account",
+        })
+        .map(({ dueDate, lastDay }) => [dueDate, lastDay])
+    ).toContainEqual(["2026-02-10", "2026-02-05"]);
+  });
+
+  test("is not asked for in a file that keeps none", () => {
+    const { db, late } = told();
+    db.exec("PRAGMA foreign_keys = OFF; DROP TABLE party_item_due");
+    expect(late("2026-01-31")).toEqual([["2026-01-01", 30, 120_000, 3_600]]);
+  });
+});
+
 describe("late interest", () => {
   test("each day once: the same day again, and a run after months", () => {
     const { service, ali, charge, balanceOf, events } = world();

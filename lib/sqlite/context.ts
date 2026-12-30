@@ -72,6 +72,13 @@ type BillingLedger = LedgerService & {
   setDue?: (input: { movementId: MovementId; dueOn: string | null }) => unknown;
 };
 
+/** A debt's payment day as the party ledger keeps it. */
+type AgreedDue = {
+  dueOn: string;
+  /** What is due on which day, the earliest first; null for a debt due on one day. */
+  parts: readonly { dueOn: string; amount: number }[] | null;
+};
+
 /** What a recurring task's handler is given. */
 type RecurringTaskCall = {
   task: RecurringTask;
@@ -217,6 +224,8 @@ type Context = {
   postponementOf: (type: string, id: string) => Row | undefined;
   /** The day a record is expected on by its postponement, or null. */
   postponedTo: (type: string, id: string) => string | null;
+  /** What the party ledger says a debt is to be paid by (`setDue`), or null when nothing is said. */
+  agreedDue: (id: MovementId) => AgreedDue | null;
   /**
    * What a debt posted by a movement is known by in the postponements and the charges: its source,
    * or the movement itself when it has none or stands beside another of its source (`isPart`).
@@ -347,6 +356,28 @@ const createContext = (
     );
   const postponedTo: Context["postponedTo"] = (type, id) =>
     (postponementOf(type, id)?.effective_date as string | undefined) ?? null;
+  /** A file without the party ledger's payment days says nothing of them. */
+  const hasAgreedDues = (): boolean =>
+    get(
+      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'party_item_due'"
+    ) !== undefined;
+  const agreedDue: Context["agreedDue"] = (id) => {
+    if (!hasAgreedDues()) return null;
+    // Every column: a party file older than its version 11 has no `parts`.
+    const row = get<{ due_on: string; parts?: string | null }>(
+      "SELECT * FROM party_item_due WHERE movement_id = ? AND deleted_at IS NULL",
+      id
+    );
+    if (row === undefined) return null;
+    const { due_on: dueOn, parts } = row;
+    return {
+      dueOn,
+      parts:
+        typeof parts === "string"
+          ? (JSON.parse(parts) as { dueOn: string; amount: number }[])
+          : null,
+    };
+  };
   const isPart = (id: string): boolean =>
     get(
       "SELECT 1 FROM party_movement WHERE id = ? AND part_id IS NOT NULL",
@@ -435,6 +466,7 @@ const createContext = (
         : toRevenueItem(found(stores.revenueItem.get(id), "revenueItem")),
     postponementOf,
     postponedTo,
+    agreedDue,
     baseOf,
     replacedParts,
     account: (id) => ledger().account(id) ?? fail("accountNotFound"),

@@ -248,6 +248,8 @@ onEvent? })`. `ledger` is `createPartyStore`'s `ledger`: late interest, discount
   `undoRecurringRun` lets the next run carry it out again.
 - **Late interest:** open amount × the day's rate × days ÷ 30 (`monthly30`) or 365 / 360, on the
   debt alone (never on interest), from the day it is expected on; nothing within `graceDays`.
+  That day is the one the party ledger was told last (`setDue`), else the postponement's, else
+  the due date; a debt due in parts is late part by part, a payment closing the earliest first.
   The rule is the account's, else the revenue item's, else the general one, and reaches back no
   further than its `startsOn`. A run charges the whole less what was charged before, so any run
   repeated charges nothing. `waive` forgives a charge for good; a reversed one is charged again.

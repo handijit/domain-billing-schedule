@@ -10,6 +10,7 @@ import {
   lastEarlyDay,
   lateCharge,
   paidEarlyDiscount,
+  spreadPayments,
 } from "@handijitcom/domain-billing-schedule";
 import type {
   Accrual,
@@ -58,6 +59,9 @@ const PAGE = 2000;
 
 const { installment: LINE_TYPE } = BILLING_SCHEDULE_RECORD_TYPES;
 
+/** What is due on one day, with what was paid of it. */
+type DuePart = { dueDate: string; amount: Kurus; payments: DatedPayment[] };
+
 /** A debt as interest and discounts are worked out on it. */
 type Debt = {
   accountId: AccountId;
@@ -70,6 +74,8 @@ type Debt = {
   dueDate: string;
   amount: Kurus;
   payments: DatedPayment[];
+  /** The parts it is due in, a day each; none of a debt due on one day. */
+  parts?: readonly DuePart[];
   currency: string;
   revenueItemId: RevenueItemId | null;
   sourceType: string | null;
@@ -112,6 +118,40 @@ const createCharges = (
   const { stores, texts } = ctx;
 
   // ---------------------------------------------------------------------- the debts ---
+  /**
+   * When a posted debt is to be paid: the day the party ledger was told last (a postponement tells
+   * it too), else `expected`. Due in parts, what was paid closed the earliest first.
+   */
+  const dueOf = (
+    movement: Movement,
+    expected: string
+  ): DuePart & Pick<Debt, "parts"> => {
+    const agreed = ctx.agreedDue(movement.id);
+    const debt = {
+      dueDate: expected,
+      amount: movement.amount,
+      payments: ctx.payments(movement.id),
+    };
+    if (agreed === null) return debt;
+    if (agreed.parts === null) return { ...debt, dueDate: agreed.dueOn };
+    const lines = agreed.parts.map(({ amount, dueOn }) => ({
+      id: dueOn,
+      seq: 0,
+      dueDate: dueOn,
+      amount,
+      settled: 0,
+    }));
+    const paid = spreadPayments(lines, debt.payments);
+    return {
+      ...debt,
+      parts: lines.map(({ amount, dueDate }) => ({
+        dueDate,
+        amount: asKurus(amount),
+        payments: paid.get(dueDate) as DatedPayment[],
+      })),
+    };
+  };
+
   /** A posted line of this module as a debt; null when it is none (a credit, interest). */
   const debtOfAccrual = (row: Row): Debt | null => {
     const accrual = toAccrual(row, null, null);
@@ -120,19 +160,18 @@ const createCharges = (
       (accrual.purpose !== null && accrual.purpose !== "attendance_charge")
     )
       return null;
+    const movement = ctx.ledger().get(accrual.partyMovementId) as Movement;
     return {
       accountId: accrual.accountId,
       baseType:
         accrual.installmentId === null ? ACCRUAL_SOURCE_TYPE : LINE_TYPE,
       baseId: accrual.installmentId ?? accrual.id,
-      movement: ctx.ledger().get(accrual.partyMovementId) as Movement,
+      movement,
       reference:
         accrual.installmentId === null
           ? accrual.reference || (accrual.description ?? "")
           : (accrual.description as string),
-      dueDate: ctx.accrual(row).effectiveDueDate,
-      amount: accrual.amount,
-      payments: ctx.payments(accrual.partyMovementId),
+      ...dueOf(movement, ctx.accrual(row).effectiveDueDate),
       currency: accrual.currency,
       revenueItemId: accrual.revenueItemId,
       sourceType: accrual.sourceType,
@@ -184,9 +223,7 @@ const createCharges = (
       baseId,
       movement,
       reference: movement.reference || movement.description,
-      dueDate: ctx.postponedTo(baseType, baseId) ?? movement.dueDate,
-      amount: movement.amount,
-      payments: ctx.payments(movement.id),
+      ...dueOf(movement, ctx.postponedTo(baseType, baseId) ?? movement.dueDate),
       currency: movement.currency,
       revenueItemId: null,
       sourceType: movement.sourceType,
@@ -354,33 +391,43 @@ const createCharges = (
     debt: Debt,
     asOf: string
   ): { line: LateChargeLine; rule: LateRule } | null => {
-    if (debt.dueDate >= asOf) return null;
+    const due = (debt.parts ?? [debt]).filter((part) => part.dueDate < asOf);
+    const [first] = due;
+    if (first === undefined) return null;
     const rule = catalog.lateRuleFor(debt);
     if (rule === null) return null;
     const before = lateChargesOf(debt);
     // Days another rule charged stay as they were charged; days before the rule are free.
     const start = [
-      debt.dueDate,
+      first.dueDate,
       addDays(rule.startsOn, -1),
       ...before
         .filter((charge) => charge.ruleId !== rule.id)
         .map((charge) => charge.asOf),
     ].reduce((latest, day) => (day > latest ? day : latest));
-    const { charge, daysLate, open } = lateCharge({
-      amount: debt.amount,
-      dueDate: debt.dueDate,
-      payments: debt.payments,
-      asOf,
-      basis: rule.basis,
-      ratePct: rule.ratePct,
-      rates: rule.rates,
-      graceDays: rule.graceDays,
-      countedTo: start,
-    });
+    const late = due.map((part) => ({
+      dueDate: part.dueDate,
+      ...lateCharge({
+        ...part,
+        asOf,
+        basis: rule.basis,
+        ratePct: rule.ratePct,
+        rates: rule.rates,
+        graceDays: rule.graceDays,
+        countedTo: start,
+      }),
+    }));
+    const sum = (of: "charge" | "open"): Kurus =>
+      asKurus(late.reduce((total, part) => total + part[of], 0));
+    const charge = sum("charge");
     const charged = before
       .filter((each) => each.asOf > start)
       .reduce((sum, each) => sum + each.amount, 0);
     if (charge <= charged) return null;
+    // The oldest part that was charged says since when: one paid in its time is not late.
+    const { dueDate, daysLate } = late.find(
+      (part) => part.charge > 0
+    ) as (typeof late)[number];
     return {
       rule,
       line: {
@@ -389,9 +436,9 @@ const createCharges = (
         baseId: debt.baseId,
         movementId: debt.movement?.id ?? null,
         reference: debt.reference,
-        dueDate: debt.dueDate,
+        dueDate,
         daysLate,
-        open,
+        open: sum("open"),
         ruleId: rule.id,
         total: charge,
         charged: asKurus(charged),
